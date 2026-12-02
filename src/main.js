@@ -122,7 +122,6 @@ async function start() {
     if (!right && !down) inputView = null;
     else inputView ??= view;
     const angle = [0,-Math.PI/2,Math.PI/2,0][inputView ?? view];
-    desired.set(right,0,down).normalize().multiplyScalar(1.33);
     desired.x = (right*Math.cos(angle)+down*Math.sin(angle)) * (right && down ? .94 : 1.33);
     desired.z = (-right*Math.sin(angle)+down*Math.cos(angle)) * (right && down ? .94 : 1.33);
     velocity.lerp(desired,1-Math.exp(-(right || down ? 18 : 38)*STEP));
@@ -177,7 +176,7 @@ async function start() {
       const item = physics.boxes[i];
       if (!item.active) continue;
       const p = item.body.translation();
-      if (p.y < m.trayHeight+.24 && Math.abs(p.x-m.chute.x)<m.chute.halfX && Math.abs(p.z-m.chute.z)<m.chute.halfZ) {
+      if (p.y < m.trayHeight+m.chute.captureHeight && Math.abs(p.x-m.chute.x)<m.chute.halfX && Math.abs(p.z-m.chute.z)<m.chute.halfZ) {
         if (grabbed === item) grabbed = undefined;
         item.active = visuals[i].mesh.visible = false;
         physics.world.removeRigidBody(item.body);

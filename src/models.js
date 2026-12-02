@@ -53,9 +53,9 @@ export function makeCabinet(scene) {
   for (const x of [-1.91,1.91]) block(cabinet,[.02,2.51,2.48],[x,1.8,0],glass);
   block(cabinet,[3.79,2.51,.02],[0,1.8,-1.27],glass);
   for (const z of m.rods) {
-    const rod = new T.Mesh(new T.CylinderGeometry(.054,.054,3.65,18),metal);
+    const rod = new T.Mesh(new T.CylinderGeometry(.054,.054,m.rodLength,18),metal);
     rod.rotation.z = Math.PI / 2;
-    rod.position.set(0,m.rodHeight,z);
+    rod.position.set(m.rodCenterX,m.rodHeight,z);
     cabinet.add(rod);
   }
   block(cabinet,[3.67,.035,2.5],[0,m.trayHeight-.04,0],dark);
