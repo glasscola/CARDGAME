@@ -2,7 +2,8 @@ import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
 import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards} from '../content/machines/bridge-box.js';
 import {plush,plushProfile} from '../content/prizes/plush/catalog.js';
-import {clawProfile as profile,fingerProfile} from '../content/claws/three-finger-profile.js';
+import {makeFlexiblePart} from '../content/prizes/plush/compliance.js';
+import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS} from '../content/claws/three-finger-profile.js';
 
 export const STEP = 1/120;
 export const HOME_LENGTH = .20;
@@ -30,6 +31,7 @@ export async function createPhysics() {
   }
   const prizes = [];
   const fingers = [];
+  const flexibleColliders = new Map();
   let head;
   let anchorPrevious = new Vector3();
   const ropePoint = new Vector3();
@@ -38,28 +40,32 @@ export async function createPhysics() {
   const bodyRotation = new Quaternion();
   const delta = new Vector3();
   const segmentRotation = new Quaternion();
-  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,ropePoint};
+  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,support:0,resistance:0,ropePoint};
 
   function createRig() {
     const height = railHeight-HOME_LENGTH-ATTACH_Y;
     head = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,height,0)
-      .setCcdEnabled(true).setSoftCcdPrediction(.018).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
+      .setCcdEnabled(true).setSoftCcdPrediction(.009).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
       .setAdditionalSolverIterations(6));
     const housing = world.createCollider(R.ColliderDesc.capsule(.12,.103).setMass(.45).setFriction(.37),head);
     for (const angle of profile.angles) {
       const {hinge,axis,points} = fingerProfile(angle);
       const initial = new Quaternion().setFromAxisAngle(axis,profile.open);
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(hinge.x,height+hinge.y,hinge.z)
-        .setRotation(initial).setCcdEnabled(true).setSoftCcdPrediction(.018).setCanSleep(false).setAdditionalSolverIterations(5));
+        .setRotation(initial).setCcdEnabled(true).setSoftCcdPrediction(.009).setCanSleep(false).setAdditionalSolverIterations(5));
       const colliders = [];
-      for (let i=1;i<points.length;i++) {
-        const a=points[i-1], b=points[i];
+      const curve = bladeCurve(points);
+      const samples = curve.getSpacedPoints(BLADE_SEGMENTS);
+      const bladeLength = curve.getLength();
+      for (let i=1;i<samples.length;i++) {
+        const a=samples[i-1], b=samples[i];
         delta.copy(b).sub(a);
-        const halfLength=delta.length()/2;
+        const span=delta.length();
+        const halfLength=span/2;
         segmentRotation.setFromUnitVectors(up,delta.normalize());
         const shape = R.ColliderDesc.capsule(halfLength,profile.bladeRadius)
           .setRotation(segmentRotation).setTranslation((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)
-          .setMass(.021).setFriction(.38);
+          .setMass(.126*span/bladeLength).setFriction(.38);
         colliders.push(world.createCollider(shape,body));
       }
       const tip = points.at(-1);
@@ -82,6 +88,7 @@ export async function createPhysics() {
     fingers.length = 0;
     for (const item of prizes) if (item.active) world.removeRigidBody(item.body);
     prizes.length = 0;
+    flexibleColliders.clear();
     createRig();
     const recline = new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-Math.PI/2);
     for (const {position:[x,z],yaw,kind,size,tilt=0,layer=0} of m.prizes) {
@@ -90,17 +97,23 @@ export async function createPhysics() {
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(x*scale,m.trayHeight*scale+.22*size+layer,z*scale).setRotation(rotation)
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.45).setAngularDamping(.60));
+      const flex = [];
       for (const [index,piece] of plushProfile(kind).entries()) {
         const [halfX,halfY,halfZ] = piece.size.map(value=>value*size*.96);
-        const radius = Math.min(halfX,halfY,halfZ)*.88;
+        const radius = Math.min(halfX,halfY,halfZ)*(kind==='teddy' && index===0 ? .68 : .88);
         const shape = R.ColliderDesc.roundCuboid(halfX-radius,halfY-radius,halfZ-radius,radius)
           .setTranslation(...piece.at.map(value=>value*size))
           .setRotation({x:0,y:0,z:Math.sin((piece.roll ?? 0)/2),w:Math.cos((piece.roll ?? 0)/2)})
           .setMass((index===0 ? plush[kind].bodyMass : index===1 ? plush[kind].headMass : .014)*size**3)
           .setFriction(plush[kind].friction * (index===4 || index===7 ? .88 : 1));
-        world.createCollider(shape,body);
+        const collider = world.createCollider(shape,body);
+        const part = makeFlexiblePart(index,kind,piece,size,collider,radius);
+        if (part) {
+          flex.push(part);
+          flexibleColliders.set(collider.handle,part);
+        }
       }
-      prizes.push({body,active:true,extent:plushProfile(kind).map(piece=>({
+      prizes.push({body,size,flex,active:true,extent:plushProfile(kind).map(piece=>({
         center:new Vector3(...piece.at).multiplyScalar(size),
         size:new Vector3(...piece.size).multiplyScalar(size), roll:piece.roll ?? 0
       }))});
@@ -110,6 +123,8 @@ export async function createPhysics() {
     state.tension = 0;
     state.distance = HOME_LENGTH;
     state.touching = false;
+    state.hardContact = false;
+    state.contactCount = state.support = state.resistance = 0;
   }
 
   function resolveRopePoint() {
@@ -143,18 +158,31 @@ export async function createPhysics() {
     state.slack = length - state.distance;
     state.touching = false;
     state.hardContact = false;
-    state.contactCount = 0;
-    if (!measureContact) return;
+    state.contactCount = state.support = state.resistance = 0;
+    if (measureContact) measureRigContacts();
+    for (const item of prizes) {
+      if (item.active) for (const part of item.flex) part.advance(STEP);
+    }
+  }
+
+  function measureRigContacts() {
     const realContact = collider => {
       let touching = false;
       world.contactPairsWith(collider, other => {
         const body = other.parent();
         if (body && (body.handle === head.handle || fingers.some(f=>f.body.handle===body.handle))) return;
-        world.contactPair(collider,other,manifold => {
+        const part = flexibleColliders.get(other.handle);
+        world.contactPair(collider,other,(manifold,flipped) => {
+          const upwardNormal = manifold.normal().y*(flipped ? 1 : -1);
           for (let i=0;i<manifold.numContacts();i++) {
             if (manifold.contactDist(i) < .007) {
               touching = true;
               if (!body) state.hardContact = true;
+              const impulse = manifold.contactImpulse(i);
+              state.support += impulse*Math.max(0,upwardNormal);
+              state.resistance += impulse*Math.max(0,-upwardNormal);
+              if (part) part.sample(impulse,flipped ? manifold.localContactPoint1(i) : manifold.localContactPoint2(i),
+                flipped ? manifold.localNormal1() : manifold.localNormal2(),STEP);
             }
           }
         });

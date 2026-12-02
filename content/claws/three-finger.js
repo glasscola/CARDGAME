@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {block,metal} from '../../src/models.js';
-import {clawProfile as profile,fingerProfile} from './three-finger-profile.js';
+import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS} from './three-finger-profile.js';
 
 const black = new T.MeshStandardMaterial({color:0x16191c,metalness:.47,roughness:.32});
 const chrome = new T.MeshStandardMaterial({color:0xc9d0d2,metalness:1,roughness:.16});
@@ -71,8 +71,8 @@ export function makeClaw(scene) {
   const fingers = profile.angles.map(angle => {
     const root = new T.Group();
     const {points,axis} = fingerProfile(angle);
-    const curve = new T.CatmullRomCurve3(points.map(p=>new T.Vector3().copy(p)));
-    const finger = new T.Mesh(new T.TubeGeometry(curve,28,profile.bladeRadius*.96,10,false),chrome);
+    const curve = bladeCurve(points);
+    const finger = new T.Mesh(new T.TubeGeometry(curve,BLADE_SEGMENTS,profile.bladeRadius,10,false),chrome);
     root.add(finger);
     const bolt = tube(root,.045,.085,[0,0,0],zinc,16);
     bolt.quaternion.setFromUnitVectors(up,new T.Vector3().copy(axis));

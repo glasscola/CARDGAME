@@ -1,3 +1,11 @@
+import {CatmullRomCurve3,Vector3} from 'three';
+
+export const BLADE_SEGMENTS = 12;
+
+export function bladeCurve(points) {
+  return new CatmullRomCurve3(points.map(point=>new Vector3().copy(point)));
+}
+
 export const clawProfile = {
   angles: [Math.PI/2, Math.PI/2 + Math.PI*2/3, Math.PI/2 + Math.PI*4/3],
   hingeRadius: .155,
