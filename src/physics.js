@@ -87,8 +87,8 @@ export async function createPhysics() {
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x*scale,y+(m.rodHeight+.054)*(scale-1),z)
         .setRotation({x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)})
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.24).setAngularDamping(.27));
-      const [x,y,z] = boxSize.map(size=>size/2-.012);
-      const shape = R.ColliderDesc.roundCuboid(x,y,z,.012).setMass(.32).setFriction(.62);
+      const [halfX,halfY,halfZ] = boxSize.map(size=>size/2-.012);
+      const shape = R.ColliderDesc.roundCuboid(halfX,halfY,halfZ,.012).setMass(.32).setFriction(.62);
       boxes.push({body,collider:world.createCollider(shape,body),active:true});
     }
     anchorPrevious.set(0,railHeight,0);
