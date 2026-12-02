@@ -1,7 +1,7 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
 import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards} from '../content/machines/bridge-box.js';
-import {boxSize} from '../content/prizes/figure-box/star-observer.js';
+import {plushProfile} from '../content/prizes/plush/catalog.js';
 import {clawProfile as profile,fingerProfile} from '../content/claws/three-finger-profile.js';
 
 export const STEP = 1/120;
@@ -28,7 +28,7 @@ export async function createPhysics() {
     fixed(cuboid(.03,1.15,1.25),side*1.88,1.73,0);
     fixed(cuboid(1.86,1.15,.03),0,1.73,side*1.28);
   }
-  const boxes = [];
+  const prizes = [];
   const fingers = [];
   let head;
   let anchorPrevious = new Vector3();
@@ -80,16 +80,25 @@ export async function createPhysics() {
       world.removeRigidBody(head);
     }
     fingers.length = 0;
-    for (const item of boxes) if (item.active) world.removeRigidBody(item.body);
-    boxes.length = 0;
+    for (const item of prizes) if (item.active) world.removeRigidBody(item.body);
+    prizes.length = 0;
     createRig();
-    for (const {position:[x,z],angle} of m.boxes) {
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x*scale,m.trayHeight*scale+boxSize[1]/2+.009,z*scale)
-        .setRotation({x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)})
-        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.24).setAngularDamping(.27));
-      const [halfX,halfY,halfZ] = boxSize.map(size=>size/2-.012);
-      const shape = R.ColliderDesc.roundCuboid(halfX,halfY,halfZ,.012).setMass(.32).setFriction(.62);
-      boxes.push({body,collider:world.createCollider(shape,body),active:true});
+    const recline = new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-Math.PI/2);
+    for (const {position:[x,z],yaw,kind,size} of m.prizes) {
+      const rotation = new Quaternion().setFromAxisAngle(up,yaw).multiply(recline);
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
+        .setTranslation(x*scale,m.trayHeight*scale+.22*size,z*scale).setRotation(rotation)
+        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.45).setAngularDamping(.60));
+      for (const [index,piece] of plushProfile(kind).entries()) {
+        const [halfX,halfY,halfZ] = piece.size.map(value=>value*size*.96);
+        const radius = Math.min(halfX,halfY,halfZ)*.88;
+        const shape = R.ColliderDesc.roundCuboid(halfX-radius,halfY-radius,halfZ-radius,radius)
+          .setTranslation(...piece.at.map(value=>value*size))
+          .setRotation({x:0,y:0,z:Math.sin((piece.roll ?? 0)/2),w:Math.cos((piece.roll ?? 0)/2)})
+          .setMass((index===0 ? .064 : index===1 ? .052 : .014)*size).setFriction(.87);
+        world.createCollider(shape,body);
+      }
+      prizes.push({body,active:true});
     }
     anchorPrevious.set(0,railHeight,0);
     state.slack = 0;
@@ -145,5 +154,5 @@ export async function createPhysics() {
   }
   reset();
   resolveRopePoint();
-  return {world,boxes,fingers,get head(){return head;},state,reset,step};
+  return {world,prizes,fingers,get head(){return head;},state,reset,step};
 }

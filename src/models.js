@@ -95,7 +95,7 @@ function floor(scene) {
 
 export function makeCabinet(scene) {
   floor(scene);
-  scene.fog = new T.FogExp2(0xb8d5e8,.064);
+  scene.fog = new T.FogExp2(0xb8d5e8,.031);
   const cabinet = new T.Group();
   cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
