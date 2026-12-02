@@ -1,22 +1,20 @@
 export function connectInput({drop, reset, changeView}) {
   const stick = document.querySelector('#joystick');
-  const ball = stick.querySelector('.stick-ball');
-  const shaft = stick.querySelector('.stick-shaft');
+  const lever = stick.querySelector('.stick-lever');
   const direction = [0, 0];
   let pointer = null;
   let startX = 0;
   let startY = 0;
+  let travel = 36;
 
   function move(x, y) {
-    const travel = 36;
     const distance = Math.hypot(x, y);
     const scale = Math.min(1, travel / (distance || 1));
-    const strength = Math.max(0, (Math.min(distance, travel) - 4) / (travel - 4));
+    const deadZone = travel * .075;
+    const strength = Math.max(0, (Math.min(distance, travel) - deadZone) / (travel - deadZone));
     direction[0] = distance ? x / distance * strength : 0;
     direction[1] = distance ? y / distance * strength : 0;
-    const offset = `translate(${x * scale}px, ${y * scale}px)`;
-    ball.style.transform = offset;
-    shaft.style.transform = offset;
+    lever.style.transform = 'rotateX(' + (-y * scale / travel * 31) + 'deg) rotateZ(' + (x * scale / travel * 32) + 'deg)';
   }
 
   function release() {
@@ -31,6 +29,7 @@ export function connectInput({drop, reset, changeView}) {
     if (pointer !== null || event.button !== 0) return;
     event.preventDefault();
     pointer = event.pointerId;
+    travel = stick.clientWidth * .30;
     startX = event.clientX;
     startY = event.clientY;
     stick.setPointerCapture(pointer);

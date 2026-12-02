@@ -12,12 +12,13 @@
     <span class="screw screw-left" aria-hidden="true"></span><span class="screw screw-right" aria-hidden="true"></span>
     <div class="stick-control">
       <button id="joystick" type="button" aria-label="조준 스틱. 누른 채 움직여 집게를 조준하세요." aria-describedby="stick-help" disabled>
-        <span class="stick-well"><span class="stick-shaft"></span><span class="stick-ball"></span></span>
+        <span class="stick-well"><span class="stick-lever"><span class="stick-shaft"></span><span class="stick-ball"></span></span></span>
       </button>
       <span id="stick-help">스틱을 눌러 움직이세요</span>
     </div>
     <div class="instrument"><div class="readout"><span>획득</span><output id="score">0</output></div><p id="status" role="status">기계를 준비하고 있어요</p></div>
     <button id="drop" type="button" disabled>선택</button>
+    <button id="sound" class="sound" type="button" aria-pressed="true">소리</button>
   </section>
 </main>
 <script type="module" src="/src/main.js"></script>

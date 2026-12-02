@@ -2,12 +2,16 @@ import {teddy} from './teddy.js';
 import {bunny} from './bunny.js';
 import {kitten} from './kitten.js';
 
-export const plush = {teddy,bunny,kitten};
+export const plush = {
+  teddy:{...teddy, bodyMass:.078, headMass:.073, friction:.94, body:[.285,.260,.195]},
+  bunny:{...bunny, bodyMass:.068, headMass:.045, friction:.79, body:[.248,.294,.177]},
+  kitten:{...kitten, bodyMass:.085, headMass:.053, friction:.84, body:[.237,.278,.192]}
+};
 
 export function plushProfile(kind) {
   const design = plush[kind];
   const pieces = [
-    {at:[0,-.13,0], size:[.266,.278,.183]},
+    {at:[0,-.13,0], size:design.body},
     {at:[0,.237,0], size:[.256,.220,.191]}
   ];
   for (const side of [-1,1]) {
