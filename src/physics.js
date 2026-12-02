@@ -13,7 +13,7 @@ export async function createPhysics() {
   const fixed = (shape,x,y,z) => world.createCollider(shape.setTranslation(x,y,z).setFriction(.58));
   fixed(R.ColliderDesc.cuboid(1.86,.038,1.255),0,m.trayHeight-.038,0);
   for (const z of m.rods) {
-    fixed(R.ColliderDesc.cylinder(1.825,.054).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),0,m.rodHeight,z);
+    fixed(R.ColliderDesc.cylinder(m.rodLength/2,.054).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),m.rodCenterX,m.rodHeight,z);
   }
   for (const side of [-1,1]) {
     fixed(R.ColliderDesc.cuboid(.03,.8,1.25),side*1.88,1.04,0);
