@@ -2,7 +2,7 @@ import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {machine as m,cabinetScale as scale,railHeight,chute} from '../content/machines/bridge-box.js';
-import {makeBoxDesign} from '../content/prizes/figure-box/star-observer.js';
+import {makePlush} from '../content/prizes/plush/model.js';
 import {makeClaw} from '../content/claws/three-finger.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
 import {makeCabinet} from './models.js';
@@ -48,16 +48,16 @@ async function start() {
   makeCabinet(scene);
   const claw = makeClaw(scene);
   claw.rail.scale.x = scale;
-  const makeBox = makeBoxDesign();
+
   const physics = await createPhysics();
-  const boxMeshes = physics.boxes.map(() => {
-    const mesh = makeBox();
+  const prizeMeshes = m.prizes.map(({kind,variant,size}) => {
+    const mesh = makePlush(kind,variant,size);
     scene.add(mesh);
     return mesh;
   });
   const snapshot = mesh => ({mesh,position:new T.Vector3(),rotation:new T.Quaternion()});
   const rigMeshes = [claw.spindle,...claw.fingers].map(snapshot);
-  const boxSnapshots = boxMeshes.map(snapshot);
+  const prizeSnapshots = prizeMeshes.map(snapshot);
   const currentRotation = new T.Quaternion();
   const anchor = new T.Vector3(0,railHeight,0);
   const previousAnchor = anchor.clone();
@@ -84,7 +84,7 @@ async function start() {
     startingLength = length;
     if (name==='lift') unhooking = false;
     status.textContent = messages[name];
-    dropButton.disabled = name !== 'aim' || physics.boxes.every(box=>!box.active);
+    dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active);
     controls.setEnabled(!dropButton.disabled);
   }
 
@@ -104,8 +104,8 @@ async function start() {
     previousAnchor.copy(anchor);
     cacheTransform(rigMeshes[0],physics.head);
     physics.fingers.forEach(({body},index)=>cacheTransform(rigMeshes[index+1],body));
-    physics.boxes.forEach((item,index)=>{
-      if (item.active) cacheTransform(boxSnapshots[index],item.body);
+    physics.prizes.forEach((item,index)=>{
+      if (item.active) cacheTransform(prizeSnapshots[index],item.body);
     });
   }
 
@@ -117,7 +117,8 @@ async function start() {
     velocity.set(0,0,0);
     inputView = null;
     length = HOME_LENGTH;
-    for (const mesh of boxMeshes) mesh.visible = true;
+    for (let i=0;i<84;i++) physics.step(anchor,length,clawProfile.open,false,false);
+    for (const mesh of prizeMeshes) mesh.visible = true;
     cache();
     setStage('aim');
   }
@@ -170,7 +171,7 @@ async function start() {
       setStage('settle');
     } else if (stage === 'settle' && elapsed>1.04) {
       setStage('aim');
-      status.textContent = total>previousScore ? '별 관측사 획득!' : '바뀐 배치에서 다시 조준하세요';
+      status.textContent = total>previousScore ? '인형 획득!' : '바뀐 배치에서 다시 조준하세요';
       previousScore = total;
       if (dropButton.disabled) status.textContent = '모두 획득! 배치를 초기화해 다시 플레이하세요';
     }
@@ -182,11 +183,11 @@ async function start() {
     const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
     const angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
     physics.step(anchor,length,angle,holding,stage==='lower',stage==='lift');
-    physics.boxes.forEach((item,index) => {
+    physics.prizes.forEach((item,index) => {
       if (!item.active) return;
       const p = item.body.translation();
       if (p.y < chute.captureY && Math.abs(p.x-chute.x)<chute.halfX && Math.abs(p.z-chute.z)<chute.halfZ) {
-        item.active = boxMeshes[index].visible = false;
+        item.active = prizeMeshes[index].visible = false;
         physics.world.removeRigidBody(item.body);
         score.textContent = String(++total);
       }
@@ -205,8 +206,8 @@ async function start() {
     claw.carriage.position.copy(displayAnchor);
     interpolate(rigMeshes[0],physics.head,alpha);
     physics.fingers.forEach(({body},index)=>interpolate(rigMeshes[index+1],body,alpha));
-    physics.boxes.forEach((item,index)=>{
-      if (item.active) interpolate(boxSnapshots[index],item.body,alpha);
+    physics.prizes.forEach((item,index)=>{
+      if (item.active) interpolate(prizeSnapshots[index],item.body,alpha);
     });
     displayAttachment.set(0,.185,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
@@ -235,4 +236,5 @@ start().catch(error => {
   status.textContent = '3D 기계를 열지 못했어요. WebGL을 지원하는 브라우저에서 새로고침해 주세요.';
   console.error(error);
 });
+
 
