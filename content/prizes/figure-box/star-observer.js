@@ -11,6 +11,10 @@ function label(face) {
   background.addColorStop(1, '#111631');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, 512, 512);
+  for (let i=0;i<6500;i++) {
+    ctx.fillStyle = i%3 ? '#ffffff08' : '#0a090f11';
+    ctx.fillRect((i*151)%512,(i*i*53+i*21)%512,2,1);
+  }
   ctx.strokeStyle = '#d6bcff';
   ctx.lineWidth = 5;
   ctx.strokeRect(18, 18, 476, 476);
@@ -59,7 +63,7 @@ function label(face) {
 export function makeBoxDesign() {
   const front = label('front');
   const back = label('back');
-  const side = new THREE.MeshStandardMaterial({color: 0x7862b0, roughness: .8});
+  const side = new THREE.MeshStandardMaterial({color: 0x4f4568, roughness: .82});
   const geometry = new THREE.BoxGeometry(...boxSize);
   const materials = [side, side, front, back, front, back];
   return () => new THREE.Mesh(geometry, materials);

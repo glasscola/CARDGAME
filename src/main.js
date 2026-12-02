@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {machine as m} from '../content/machines/bridge-box.js';
 import {makeBoxDesign} from '../content/prizes/figure-box/star-observer.js';
@@ -6,6 +7,7 @@ import {makeClaw,jawReach,jawClosed} from '../content/claws/twin-flat.js';
 import {makeCabinet} from './models.js';
 import {connectInput} from './input.js';
 import {createPhysics,STEP} from './physics.js';
+import {createSuspension} from './suspension.js';
 
 const status = document.querySelector('#status');
 const dropButton = document.querySelector('#drop');
@@ -27,9 +29,14 @@ async function start() {
   const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.13;
+  renderer.toneMappingExposure = 1.05;
   viewport.append(renderer.domElement);
   const scene = new T.Scene();
+  const environment = new RoomEnvironment();
+  const pmrem = new T.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(environment,.04).texture;
+  environment.dispose();
+  pmrem.dispose();
   const camera = new T.PerspectiveCamera(38,1,.05,45);
   const target = new T.Vector3(0,1.62,0);
   const viewOffsets = m.views.map(view => new T.Vector3(...view));
@@ -55,6 +62,15 @@ async function start() {
   const oldJaws = claw.jaws.map(()=>new T.Vector3());
   const oldOrigin = new T.Vector3();
   const origin = new T.Vector3(0,HOME,0);
+  const suspension = createSuspension();
+  const oldOffset = new T.Vector3();
+  const renderedOffset = new T.Vector3();
+  const suspended = new T.Vector3();
+  const anchor = new T.Vector3();
+  const tilt = new T.Quaternion();
+  const oldTilt = new T.Quaternion();
+  const jawPosition = new T.Vector3();
+  const downAxis = new T.Vector3(0,-1,0);
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   const preview = new T.Vector3();
@@ -73,6 +89,7 @@ async function start() {
     from.copy(origin);
     status.textContent = messages[name];
     dropButton.disabled = name !== 'aim' || physics.boxes.every(box=>!box.active);
+    controls.setEnabled(!dropButton.disabled);
     if (name === 'settle') grabbed = undefined;
   }
 
@@ -85,7 +102,7 @@ async function start() {
     for (const item of physics.boxes) {
       if (!item.active) continue;
       const p = item.body.translation();
-      if (Math.abs(origin.z-p.z)<.53 && Math.abs(origin.x-p.x)<1.06) {
+      if (Math.abs(suspended.z-p.z)<.53 && Math.abs(suspended.x-p.x)<1.06) {
         lowerTo = Math.max(lowerTo,clamp(p.y+.025,LOW,1.67));
       }
     }
@@ -99,18 +116,25 @@ async function start() {
     grabbed = undefined;
     origin.set(0,HOME,0);
     oldOrigin.copy(origin);
+    suspension.reset();
+    suspended.copy(origin);
+    oldOffset.set(0,0,0);
+    tilt.identity();
+    oldTilt.identity();
+    inputView = null;
     velocity.set(0,0,0);
     span = jawReach;
     for (let i=0;i<2;i++) {
       const position = {x:(i ? 1 : -1)*span,y:HOME,z:0};
       physics.jaws[i].body.setTranslation(position,true);
+      physics.jaws[i].body.setRotation(tilt,true);
       oldJaws[i].copy(position);
       visuals[i].mesh.visible = true;
     }
     setStage('aim');
   }
 
-  const getDirection = connectInput({drop:begin,reset,changeView(index) {
+  const controls = connectInput({drop:begin,reset,changeView(index) {
     view = index;
     for (const button of document.querySelectorAll('[data-view]')) {
       button.setAttribute('aria-pressed', String(Number(button.dataset.view) === index));
@@ -118,13 +142,14 @@ async function start() {
   }});
 
   function aim() {
-    const [right,down] = getDirection();
+    const [right,down] = controls.direction;
     if (!right && !down) inputView = null;
     else inputView ??= view;
-    const angle = [0,-Math.PI/2,Math.PI/2,0][inputView ?? view];
-    desired.x = (right*Math.cos(angle)+down*Math.sin(angle)) * (right && down ? .94 : 1.33);
-    desired.z = (-right*Math.sin(angle)+down*Math.cos(angle)) * (right && down ? .94 : 1.33);
-    velocity.lerp(desired,1-Math.exp(-(right || down ? 18 : 38)*STEP));
+    const [cameraX,,cameraZ] = m.views[inputView ?? view];
+    const angle = Math.atan2(cameraX,cameraZ);
+    desired.x = (right*Math.cos(angle)+down*Math.sin(angle)) * 1.46;
+    desired.z = (-right*Math.sin(angle)+down*Math.cos(angle)) * 1.46;
+    velocity.lerp(desired,1-Math.exp(-(right || down ? 14 : 22)*STEP));
     origin.addScaledVector(velocity,STEP);
     origin.x = clamp(origin.x,-m.bounds.x,m.bounds.x);
     origin.z = clamp(origin.z,-m.bounds.z,m.bounds.z);
@@ -147,6 +172,8 @@ async function start() {
 
   function step() {
     oldOrigin.copy(origin);
+    oldOffset.copy(suspension.offset);
+    oldTilt.copy(tilt);
     for (let i=0;i<2;i++) {
       oldJaws[i].copy(physics.jaws[i].body.translation());
       const item = physics.boxes[i];
@@ -157,20 +184,26 @@ async function start() {
     }
     if (stage === 'aim') aim();
     else updateAttempt();
-    const sway = clamp(-velocity.x*.024,-.04,.04);
+    const cableLength = m.railHeight-origin.y-.32;
+    suspension.step(origin,oldOrigin,cableLength,STEP);
+    suspended.copy(origin).add(suspension.offset);
+    tip.copy(suspension.offset).setY(-cableLength).normalize();
+    tilt.setFromUnitVectors(downAxis,tip);
     for (let i=0;i<2;i++) {
-      physics.jaws[i].body.setNextKinematicTranslation({x:origin.x+sway+(i ? 1 : -1)*span,y:origin.y,z:origin.z});
+      jawPosition.set((i ? 1 : -1)*span,0,0).applyQuaternion(tilt).add(suspended);
+      physics.jaws[i].body.setNextKinematicTranslation(jawPosition);
+      physics.jaws[i].body.setNextKinematicRotation(tilt);
     }
     if (grabbed && (stage === 'close' || stage === 'lift' || stage === 'carry')) {
       const body = grabbed.body;
-      force.copy(origin).add(gripOffset).sub(body.translation());
+      force.copy(suspended).add(gripOffset).sub(body.translation());
       if (force.length() > .29) grabbed = undefined;
       else body.applyImpulse(force.multiplyScalar(115).addScaledVector(body.linvel(), -8.1).add({x:0,y:3.55,z:0}).clampLength(0,13).multiplyScalar(STEP),true);
     }
     physics.world.step();
     if (stage === 'close' && !grabbed && span < .53) {
       grabbed = physics.grabCandidate();
-      if (grabbed) gripOffset.copy(grabbed.body.translation()).sub(origin);
+      if (grabbed) gripOffset.copy(grabbed.body.translation()).sub(suspended);
     }
     for (let i=0;i<physics.boxes.length;i++) {
       const item = physics.boxes[i];
@@ -199,13 +232,19 @@ async function start() {
   function draw(alpha,dt) {
     preview.copy(oldOrigin).lerp(origin,alpha);
     claw.mount.position.set(0,m.railHeight,preview.z);
-    claw.head.position.set(preview.x,preview.y+.38,preview.z);
-    const length = Math.max(.08,m.railHeight-claw.head.position.y);
-    claw.cable.scale.y = length;
-    claw.cable.position.set(preview.x,m.railHeight-length/2,preview.z);
+    claw.carriage.position.set(preview.x,m.railHeight-.045,preview.z);
+    renderedOffset.copy(oldOffset).lerp(suspension.offset,alpha);
+    claw.head.quaternion.copy(oldTilt).slerp(tilt,alpha);
+    claw.head.position.set(preview.x,preview.y+.32,preview.z).add(renderedOffset);
+    anchor.copy(claw.carriage.position);
+    tip.copy(anchor).sub(claw.head.position);
+    claw.cable.scale.y = tip.length();
+    claw.cable.position.copy(anchor).lerp(claw.head.position,.5);
+    claw.cable.quaternion.setFromUnitVectors(up,tip.normalize());
     for (let i=0;i<2;i++) {
       const jaw = claw.jaws[i];
       jaw.position.copy(oldJaws[i]).lerp(physics.jaws[i].body.translation(),alpha);
+      jaw.quaternion.copy(claw.head.quaternion);
       const arm = claw.arms[i];
       tip.copy(jaw.position).add({x:0,y:.19,z:0});
       arm.position.copy(claw.head.position).lerp(tip,.5);
@@ -220,7 +259,7 @@ async function start() {
       }
     }
     claw.cursor.visible = stage === 'aim';
-    claw.cursor.position.set(preview.x,1.52,preview.z);
+    claw.cursor.position.set(preview.x+renderedOffset.x,1.52,preview.z+renderedOffset.z);
     cameraOffset.lerp(viewOffsets[view],reduceMotion.matches ? 1 : 1-Math.exp(-14*dt));
     camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.98/camera.aspect)).add(target);
     camera.lookAt(target);
@@ -230,8 +269,7 @@ async function start() {
   reset();
   step();
   resetButton.disabled = false;
-  let last = performance.now(), accumulator = 0, sample = last, frames = 0;
-  const fps = document.querySelector('#fps');
+  let last = performance.now(), accumulator = 0;
   renderer.setAnimationLoop(now => {
     const dt = clamp((now-last)/1000,0,.096);
     last = now;
@@ -241,11 +279,6 @@ async function start() {
       accumulator -= STEP;
     }
     draw(accumulator/STEP,dt);
-    if (++frames && now-sample >= 1000) {
-      fps.textContent = `${Math.round(frames*1000/(now-sample))} FPS`;
-      frames = 0;
-      sample = now;
-    }
   });
 }
 

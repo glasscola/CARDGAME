@@ -1,50 +1,63 @@
-const directionKeys = {
-  ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', ArrowDown:'down',
-  KeyA:'left', KeyD:'right', KeyW:'up', KeyS:'down'
-};
-
 export function connectInput({drop, reset, changeView}) {
-  const held = new Map();
-  const keys = [...document.querySelectorAll('[data-dir]')];
-  const refresh = () => {
-    const directions = new Set(held.values());
-    for (const key of keys) key.classList.toggle('held',directions.has(key.dataset.dir));
-  };
-  window.addEventListener('keydown',event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const direction = directionKeys[event.code];
-    if (direction) {
-      event.preventDefault();
-      held.set(event.code,direction);
-      refresh();
-    }
-    if (event.repeat) return;
-    if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      drop();
-    }
-    if (/^Digit[1-4]$/.test(event.code)) changeView(Number(event.code.at(-1))-1);
+  const stick = document.querySelector('#joystick');
+  const ball = stick.querySelector('.stick-ball');
+  const shaft = stick.querySelector('.stick-shaft');
+  const direction = [0, 0];
+  let pointer = null;
+  let startX = 0;
+  let startY = 0;
+
+  function move(x, y) {
+    const travel = 36;
+    const distance = Math.hypot(x, y);
+    const scale = Math.min(1, travel / (distance || 1));
+    const strength = Math.max(0, (Math.min(distance, travel) - 4) / (travel - 4));
+    direction[0] = distance ? x / distance * strength : 0;
+    direction[1] = distance ? y / distance * strength : 0;
+    const offset = `translate(${x * scale}px, ${y * scale}px)`;
+    ball.style.transform = offset;
+    shaft.style.transform = offset;
+  }
+
+  function release() {
+    const released = pointer;
+    pointer = null;
+    stick.classList.remove('held');
+    move(0, 0);
+    if (released !== null && stick.hasPointerCapture(released)) stick.releasePointerCapture(released);
+  }
+
+  stick.addEventListener('pointerdown', event => {
+    if (pointer !== null || event.button !== 0) return;
+    event.preventDefault();
+    pointer = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    stick.setPointerCapture(pointer);
+    stick.classList.add('held');
   });
-  window.addEventListener('keyup',event => {held.delete(event.code); refresh();});
-  window.addEventListener('blur',() => {held.clear(); refresh();});
-  for (const key of keys) {
-    key.addEventListener('pointerdown',event => {
-      event.preventDefault();
-      key.setPointerCapture(event.pointerId);
-      held.set(event.pointerId,key.dataset.dir);
-      refresh();
+  stick.addEventListener('pointermove', event => {
+    if (event.pointerId === pointer) move(event.clientX - startX, event.clientY - startY);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    stick.addEventListener(type, event => {
+      if (event.pointerId === pointer) release();
     });
-    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
-      key.addEventListener(type,event => {held.delete(event.pointerId); refresh();});
-    }
   }
-  document.querySelector('#drop').addEventListener('click',drop);
-  document.querySelector('#reset').addEventListener('click',reset);
+  window.addEventListener('blur', release);
+  document.querySelector('#drop').addEventListener('click', () => {
+    release();
+    drop();
+  });
+  document.querySelector('#reset').addEventListener('click', () => {
+    release();
+    reset();
+  });
   for (const button of document.querySelectorAll('[data-view]')) {
-    button.addEventListener('click',() => changeView(Number(button.dataset.view)));
+    button.addEventListener('click', () => changeView(Number(button.dataset.view)));
   }
-  return () => {
-    const pressed = new Set(held.values());
-    return [Number(pressed.has('right'))-Number(pressed.has('left')), Number(pressed.has('down'))-Number(pressed.has('up'))];
-  };
+  return {direction, release, setEnabled(enabled) {
+    if (!enabled) release();
+    stick.disabled = !enabled;
+  }};
 }
