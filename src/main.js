@@ -96,6 +96,7 @@ async function start() {
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
   let length = HOME_LENGTH, startingLength = length, blockedFor = 0, unhooking = false;
   let total = 0, previousScore = 0;
+  let snagTime = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
 
   const controls = connectInput({drop:begin,reset,changeView(index) {
     view = index;
@@ -109,7 +110,10 @@ async function start() {
     elapsed = 0;
     from.copy(anchor);
     startingLength = length;
-    if (name==='lift') unhooking = false;
+    if (name==='lift') {
+      unhooking = wasSnagged = false;
+      snagTime = releaseStarted = reboundUntil = 0;
+    }
     if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/1.65);
     status.textContent = messages[name];
     dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active);
@@ -188,7 +192,8 @@ async function start() {
       velocity.multiplyScalar(Math.exp(-15*STEP));
       moveAnchor();
       const multipleFeet = physics.state.contactCount > 1;
-      const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .082);
+      const support = physics.state.support/STEP;
+      const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065) && (support>1.4 || physics.head.linvel().y>-.18);
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
       if (physics.state.hardContact && !hadContact) audio.touch();
       hadContact = physics.state.hardContact;
@@ -201,11 +206,22 @@ async function start() {
     } else if (stage === 'lift') {
       const travelTime = (startingLength-HOME_LENGTH)/1.48;
       const speed = lerp(.36,1.48,ease(clamp(elapsed/.24,0,1)));
-      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.145));
-      length = Math.max(shortest,length-speed*STEP);
-      const tugging = physics.state.tension>36 && physics.head.linvel().y<.45;
-      if ((tugging && elapsed>travelTime+.32) || (elapsed>travelTime+1.1 && length>HOME_LENGTH+.04)) unhooking = true;
-      const message = unhooking ? '걸린 집게를 풀고 있어요' : tugging ? '걸린 집게를 당기는 중' : messages.lift;
+      const resistance = physics.state.resistance/STEP;
+      const tugging = physics.state.touching && physics.state.tension>32 && physics.head.linvel().y<.25 && resistance>3;
+      snagTime = tugging ? snagTime+STEP : Math.max(0,snagTime-2*STEP);
+      wasSnagged ||= snagTime>.075;
+      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.112));
+      length = Math.max(shortest,length-(tugging ? Math.min(speed,.56) : speed)*STEP);
+      if (!unhooking && (snagTime>.32 || (elapsed>travelTime+1.1 && length>HOME_LENGTH+.04))) {
+        unhooking = true;
+        releaseStarted = elapsed;
+      }
+      if (wasSnagged && !tugging && physics.head.linvel().y>1.05) {
+        reboundUntil = elapsed+.38;
+        wasSnagged = false;
+      }
+      const rebounding = elapsed<reboundUntil;
+      const message = rebounding ? '걸림이 풀려 집게가 흔들려요' : unhooking ? '걸린 집게를 풀고 있어요' : tugging ? '걸린 집게를 당기는 중' : messages.lift;
       if (status.textContent!==message) status.textContent = message;
       if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
       else if (elapsed>travelTime+2.8) {
@@ -230,10 +246,14 @@ async function start() {
     const p = item.body.translation();
     if (p.y>=chute.captureY || Math.abs(p.x-chute.x)>=chute.halfX || Math.abs(p.z-chute.z)>=chute.halfZ) return false;
     extentRotation.copy(item.body.rotation());
-    return item.extent.every(piece => {
-      extentCenter.copy(piece.center).applyQuaternion(extentRotation).add(p);
-      pieceRotation.setFromAxisAngle(rollAxis,piece.roll).premultiply(extentRotation).invert();
+    return item.extent.every((piece,index) => {
+      const flex = item.flex.find(part=>part.index===index);
+      extentCenter.copy(flex?.center ?? piece.center).applyQuaternion(extentRotation).add(p);
+      if (flex) pieceRotation.copy(flex.rotation);
+      else pieceRotation.setFromAxisAngle(rollAxis,piece.roll);
+      pieceRotation.premultiply(extentRotation).invert();
       extentUp.copy(vertical).applyQuaternion(pieceRotation).multiply(piece.size);
+      if (flex) extentUp.multiply(flex.scale);
       return extentCenter.y+extentUp.length() < m.trayHeight*scale-.035;
     });
   }
@@ -242,9 +262,10 @@ async function start() {
     cache();
     updateWinch();
     const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
-    const angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
+    let angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
     const grip = stage==='close' ? 5.35 : stage==='lift' ? lerp(5.35,3.8,ease(clamp((startingLength-length-.22)/.7,0,1))) : 3.8;
-    physics.step(anchor,length,angle,holding,stage==='lower',stage==='lift',grip);
+    if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
+    physics.step(anchor,length,angle,holding,stage!=='aim' && stage!=='settle',stage==='lift',grip);
     physics.prizes.forEach((item,index) => {
       if (!item.active) return;
       if (clearedOpening(item)) {
@@ -269,7 +290,10 @@ async function start() {
     interpolate(rigMeshes[0],physics.head,alpha);
     physics.fingers.forEach(({body},index)=>interpolate(rigMeshes[index+1],body,alpha));
     physics.prizes.forEach((item,index)=>{
-      if (item.active) interpolate(prizeSnapshots[index],item.body,alpha);
+      if (!item.active) return;
+      const sample = prizeSnapshots[index];
+      interpolate(sample,item.body,alpha);
+      for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
     displayAttachment.set(0,.185,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);

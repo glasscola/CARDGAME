@@ -46,6 +46,15 @@ export function makePlush(kind,variant,size) {
   const colors = design.colors[variant];
   const fur = cloth(colors.fur), inside = cloth(colors.inner), bib = cloth(colors.bib), bow = cloth(colors.ribbon);
   const pieces = plushProfile(kind);
+  const flexible = new Map();
+  function makePart(index,meshes) {
+    const part = new T.Group();
+    part.position.set(...pieces[index].at);
+    group.add(part);
+    for (const mesh of meshes) part.attach(mesh);
+    flexible.set(index,part);
+  }
+  const belly = [];
   for (const [index,piece] of pieces.entries()) {
     const {at,size:pieceSize,roll} = piece;
     if (design.ears==='pointed' && index%3===1 && index>=4) {
@@ -56,13 +65,15 @@ export function makePlush(kind,variant,size) {
       group.add(ear);
       oval(group,inside,[at[0],at[1]-.02,at[2]+.058],[.054,.071,.016],roll);
     } else {
-      oval(group,fur,at,pieceSize,roll);
+      const shell = oval(group,fur,at,pieceSize,roll);
+      if (kind==='teddy' && index===0) belly.push(shell);
       if (index===4 || index===7) {
-        oval(group,inside,[at[0],at[1]+.009,at[2]+pieceSize[2]*.78],[pieceSize[0]*.63,pieceSize[1]*.69,pieceSize[2]*.28],roll);
+        const lining = oval(group,inside,[at[0],at[1]+.009,at[2]+pieceSize[2]*.78],[pieceSize[0]*.63,pieceSize[1]*.69,pieceSize[2]*.28],roll);
+        if (kind==='bunny') makePart(index,[shell,lining]);
       }
     }
   }
-  oval(group,bib,[0,-.14,.153],[.175,.19,.043]);
+  belly.push(oval(group,bib,[0,-.14,.153],[.175,.19,.043]));
   for (const side of [-1,1]) {
     oval(group,thread,[side*.093,.264,.175],[.023,.032,.011],-side*.13);
     oval(group,bib,[side*.151,-.365,.176],[.081,.091,.024],side*.16);
@@ -82,7 +93,18 @@ export function makePlush(kind,variant,size) {
     seam.scale.set(.65,1,.6);
     seam.position.set(.08+i*.008,-.213+i*.015,.181);
     group.add(seam);
+    belly.push(seam);
   }
+  if (kind==='teddy') makePart(0,belly);
+  const inverseRest = new T.Quaternion();
+  const zAxis = new T.Vector3(0,0,1);
+  group.userData.updateFlex = (part,alpha) => {
+    const mesh = flexible.get(part.index);
+    inverseRest.setFromAxisAngle(zAxis,-(pieces[part.index].roll ?? 0));
+    mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
+    mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha).multiply(inverseRest);
+    mesh.scale.copy(part.previousScale).lerp(part.scale,alpha);
+  };
   group.scale.setScalar(size);
   return group;
 }
