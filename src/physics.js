@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {machine as m,trayPanels} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,railHeight,trayPanels} from '../content/machines/bridge-box.js';
 import {boxSize} from '../content/prizes/figure-box/star-observer.js';
 import {clawProfile as profile,fingerProfile} from '../content/claws/three-finger-profile.js';
 
@@ -15,17 +15,18 @@ export async function createPhysics() {
   world.timestep = STEP;
   world.numSolverIterations = 18;
   world.maxCcdSubsteps = 6;
-  const fixed = (shape,x,y,z) => world.createCollider(shape.setTranslation(x,y,z).setFriction(.55));
+  const fixed = (shape,x,y,z) => world.createCollider(shape.setTranslation(x*scale,y*scale,z*scale).setFriction(.55));
+  const cuboid = (x,y,z) => R.ColliderDesc.cuboid(x*scale,y*scale,z*scale);
   for (const {minX,maxX,minZ,maxZ} of trayPanels) {
-    fixed(R.ColliderDesc.cuboid((maxX-minX)/2,.038,(maxZ-minZ)/2),(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2);
+    fixed(cuboid((maxX-minX)/2,.038,(maxZ-minZ)/2),(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2);
   }
-  fixed(R.ColliderDesc.cuboid(.56,.04,.61),m.chute.x,.04,m.chute.z);
+  fixed(cuboid(.56,.04,.61),m.chute.x,.04,m.chute.z);
   for (const z of m.rods) {
-    fixed(R.ColliderDesc.cylinder(m.rodLength/2,.054).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),m.rodCenterX,m.rodHeight,z);
+    fixed(R.ColliderDesc.cylinder(m.rodLength*scale/2,.054*scale).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),m.rodCenterX,m.rodHeight,z/scale);
   }
   for (const side of [-1,1]) {
-    fixed(R.ColliderDesc.cuboid(.03,1.15,1.25),side*1.88,1.73,0);
-    fixed(R.ColliderDesc.cuboid(1.86,1.15,.03),0,1.73,side*1.28);
+    fixed(cuboid(.03,1.15,1.25),side*1.88,1.73,0);
+    fixed(cuboid(1.86,1.15,.03),0,1.73,side*1.28);
   }
   const boxes = [];
   const fingers = [];
@@ -40,7 +41,7 @@ export async function createPhysics() {
   const state = {slack:0,touching:false,ropePoint};
 
   function createRig() {
-    const height = m.railHeight-HOME_LENGTH-ATTACH_Y;
+    const height = railHeight-HOME_LENGTH-ATTACH_Y;
     head = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,height,0)
       .setCcdEnabled(true).setSoftCcdPrediction(.018).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
       .setAdditionalSolverIterations(6));
@@ -82,15 +83,15 @@ export async function createPhysics() {
     for (const item of boxes) if (item.active) world.removeRigidBody(item.body);
     boxes.length = 0;
     createRig();
-    for (const {position,angle} of m.boxes) {
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...position)
+    for (const {position:[x,y,z],angle} of m.boxes) {
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x*scale,y+(m.rodHeight+.054)*(scale-1),z)
         .setRotation({x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)})
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.24).setAngularDamping(.27));
       const [x,y,z] = boxSize.map(size=>size/2-.012);
       const shape = R.ColliderDesc.roundCuboid(x,y,z,.012).setMass(.32).setFriction(.62);
       boxes.push({body,collider:world.createCollider(shape,body),active:true});
     }
-    anchorPrevious.set(0,m.railHeight,0);
+    anchorPrevious.set(0,railHeight,0);
     state.slack = 0;
     state.touching = false;
   }

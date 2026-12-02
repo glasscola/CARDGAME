@@ -1,3 +1,5 @@
+export const cabinetScale = 1.5;
+
 export const machine = {
   width: 3.7, depth: 2.55, railHeight: 3.02, trayHeight: .62,
   rodHeight: 1.1, rods: [-.31, .31], rodCenterX: .53, rodLength: 2.59,
@@ -10,6 +12,15 @@ export const machine = {
   views: [
     [1.38, 1.44, 6.30], [-5.92, 1.9, 1.5], [5.92, 1.9, 1.5], [0, 6.75, .75]
   ]
+};
+
+export const railHeight = machine.railHeight * cabinetScale;
+export const chute = {
+  x: machine.chute.x * cabinetScale,
+  z: machine.chute.z * cabinetScale,
+  halfX: machine.chute.halfX * cabinetScale,
+  halfZ: machine.chute.halfZ * cabinetScale,
+  captureY: machine.chute.captureY * cabinetScale
 };
 
 export const trayPanels = [
