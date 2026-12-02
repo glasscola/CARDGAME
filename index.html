@@ -1,19 +1,23 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#100d23"><title>별빛 오락실 · 3D 인형뽑기</title></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#171b1c"><title>크레인 스테이션</title></head>
 <body>
-<header class="top"><div class="brand"><span class="star">✦</span><div><strong>별빛 오락실</strong><small>STARLIGHT ARCADE</small></div></div><div class="prize"><span>오늘의 상품</span><strong>별 관측사 피규어</strong></div><div class="score"><span>획득</span><b id="score">0</b></div></header>
-<main class="game">
-  <section class="stage" id="stage" aria-label="3D 피규어 박스 뽑기">
+<main class="arcade">
+  <header><div class="brand"><strong>CRANE STATION</strong><span>피규어 박스</span></div><button id="reset" disabled>배치 초기화</button></header>
+  <section class="stage" aria-label="3D 크레인 기계">
     <div id="viewport"></div>
-    <div class="overlay"><span id="status" role="status">기계를 준비하고 있어요</span><span id="fps" title="최근 1초간 화면 프레임"></span></div>
-    <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면 <kbd>1</kbd></button><button data-view="1" aria-pressed="false">왼쪽 <kbd>2</kbd></button><button data-view="2" aria-pressed="false">오른쪽 <kbd>3</kbd></button><button data-view="3" aria-pressed="false">위 <kbd>4</kbd></button></nav>
+    <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면</button><button data-view="1" aria-pressed="false">왼쪽</button><button data-view="2" aria-pressed="false">오른쪽</button><button data-view="3" aria-pressed="false">위</button></nav>
   </section>
-  <section class="deck" aria-label="기계 조작">
-    <div class="help"><strong>박스 모서리를 노려보세요</strong><p>방향키 또는 WASD로 이동 · Space로 집게 내리기</p></div>
-    <div class="pad" aria-label="조준 방향"><button data-dir="up" aria-label="위로">▲</button><button data-dir="left" aria-label="왼쪽으로">◀</button><button data-dir="down" aria-label="아래로">▼</button><button data-dir="right" aria-label="오른쪽으로">▶</button></div>
-    <button id="drop" disabled>집게 내리기 <kbd>SPACE</kbd></button>
-    <button id="reset" disabled>배치 초기화</button>
+  <section class="deck" aria-label="기계 조작대">
+    <span class="screw screw-left" aria-hidden="true"></span><span class="screw screw-right" aria-hidden="true"></span>
+    <div class="stick-control">
+      <button id="joystick" type="button" aria-label="조준 스틱. 누른 채 움직여 집게를 조준하세요." aria-describedby="stick-help" disabled>
+        <span class="stick-well"><span class="stick-shaft"></span><span class="stick-ball"></span></span>
+      </button>
+      <span id="stick-help">스틱을 눌러 움직이세요</span>
+    </div>
+    <div class="instrument"><div class="readout"><span>획득</span><output id="score">0</output></div><p id="status" role="status">기계를 준비하고 있어요</p></div>
+    <button id="drop" type="button" disabled>선택</button>
   </section>
 </main>
 <script type="module" src="/src/main.js"></script>
