@@ -1,13 +1,15 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m,cabinetScale,trayPanels} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale,trayPanels,chuteGuards} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
-const enamel = new T.MeshStandardMaterial({color:0xded9c7,metalness:.17,roughness:.39});
-const graphite = new T.MeshStandardMaterial({color:0x2b3334,metalness:.44,roughness:.48});
+const enamel = new T.MeshStandardMaterial({color:0xf5fbff,metalness:.08,roughness:.34});
+const graphite = new T.MeshStandardMaterial({color:0x38516b,metalness:.31,roughness:.44});
 const rubber = new T.MeshStandardMaterial({color:0x141716,roughness:.85});
-const amber = new T.MeshStandardMaterial({color:0xbb8a3a,metalness:.44,roughness:.42});
-const lamp = new T.MeshBasicMaterial({color:0xfff0d4});
+const trim = new T.MeshStandardMaterial({color:0x82bacb,metalness:.42,roughness:.32});
+const tray = new T.MeshStandardMaterial({color:0xcddfea,roughness:.77});
+const lamp = new T.MeshBasicMaterial({color:0xe1faff});
+const acrylic = new T.MeshPhysicalMaterial({color:0xaedff4,transparent:true,opacity:.29,depthWrite:false,roughness:.11,clearcoat:.85,metalness:.05});
 
 export function block(parent,size,position,material,radius=0) {
   const geometry = radius ? new RoundedBoxGeometry(...size,2,radius) : new T.BoxGeometry(...size);
@@ -30,15 +32,15 @@ function sign(parent, text, size, position, light=false) {
   canvas.height = 144;
   const ctx = canvas.getContext('2d');
   const gradient = ctx.createLinearGradient(0,0,0,144);
-  gradient.addColorStop(0,light?'#f9efdc':'#343b39');
-  gradient.addColorStop(1,light?'#dfcba8':'#141918');
+  gradient.addColorStop(0,light?'#f4feff':'#354e68');
+  gradient.addColorStop(1,light?'#d5eff6':'#203b56');
   ctx.fillStyle = gradient;
   ctx.fillRect(0,0,1024,144);
-  ctx.strokeStyle = light?'#836845':'#777c6e';
+  ctx.strokeStyle = light?'#81aab9':'#9abdcf';
   ctx.lineWidth = 3;
   ctx.strokeRect(11,11,1002,122);
   ctx.textAlign = 'center';
-  ctx.fillStyle = light?'#262b29':'#f5e6c7';
+  ctx.fillStyle = light?'#193e58':'#effdff';
   ctx.font = 'bold 66px sans-serif';
   ctx.fillText(text,512,95);
   const map = new T.CanvasTexture(canvas);
@@ -59,13 +61,13 @@ function floor(scene) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#4c5453';
+  ctx.fillStyle = '#a3b9c9';
   ctx.fillRect(0,0,256,256);
   for (let i=0;i<4300;i++) {
-    ctx.fillStyle = i%3 ? '#64696822' : '#14181926';
+    ctx.fillStyle = i%3 ? '#f7fcff23' : '#4460801b';
     ctx.fillRect((i*199)%256,(i*i*13+i*37)%256,1+(i%3),1+(i%2));
   }
-  ctx.strokeStyle = '#242b2a';
+  ctx.strokeStyle = '#819caf';
   ctx.lineWidth = 3;
   ctx.strokeRect(0,0,256,256);
   const map = new T.CanvasTexture(canvas);
@@ -80,7 +82,7 @@ function floor(scene) {
   canvasShadow.width = canvasShadow.height = 96;
   const shadowCtx = canvasShadow.getContext('2d');
   const shadow = shadowCtx.createRadialGradient(48,48,12,48,48,47);
-  shadow.addColorStop(0,'#000c');
+  shadow.addColorStop(0,'#23445a77');
   shadow.addColorStop(1,'#0000');
   shadowCtx.fillStyle = shadow;
   shadowCtx.fillRect(0,0,96,96);
@@ -93,7 +95,7 @@ function floor(scene) {
 
 export function makeCabinet(scene) {
   floor(scene);
-  scene.fog = new T.FogExp2(0x272e2e,.072);
+  scene.fog = new T.FogExp2(0xb8d5e8,.064);
   const cabinet = new T.Group();
   cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
@@ -103,10 +105,11 @@ export function makeCabinet(scene) {
   block(cabinet,[1.10,.37,.052],[-1.31,.29,m.chute.edgeZ],rubber,.007);
   block(cabinet,[4.06,.12,2.86],[0,.10,0],graphite,.038);
   block(cabinet,[3.99,.09,.16],[0,.53,1.30],metal,.025);
+  block(cabinet,[3.56,.027,.022],[0,.425,1.445],trim,.006);
   block(cabinet,[3.99,.09,.16],[0,.53,-1.30],metal,.025);
   for (const x of [-1.94,1.94]) block(cabinet,[.13,.09,2.54],[x,.53,0],metal,.023);
-  for (const z of [-1.29,1.29]) block(cabinet,[4.04,.28,.18],[0,3.23,z],graphite,.05);
-  for (const x of [-1.93,1.93]) block(cabinet,[.18,.28,2.5],[x,3.23,0],graphite,.05);
+  for (const z of [-1.29,1.29]) block(cabinet,[4.04,.28,.18],[0,3.23,z],enamel,.05);
+  for (const x of [-1.93,1.93]) block(cabinet,[.18,.28,2.5],[x,3.23,0],enamel,.05);
   block(cabinet,[3.89,.203,.06],[0,3.235,1.385],enamel,.018);
   sign(cabinet,'CRANE STATION',[2.76,.17],[0,3.235,1.418],true);
   block(cabinet,[3.76,.035,.06],[0,3.063,1.25],lamp,.008);
@@ -129,6 +132,7 @@ export function makeCabinet(scene) {
       block(cabinet,[.021,2.43,.022],[x*.976,1.82,z*.97],rubber,.005);
     }
     block(cabinet,[.076,.07,2.64],[x,3.018,0],metal,.012);
+    block(cabinet,[.021,2.3,.019],[x*.979,1.8,-1.238],lamp,.004);
     fastener(cabinet,x,3.23,1.421);
     fastener(cabinet,x,.46,1.432);
   }
@@ -142,27 +146,22 @@ export function makeCabinet(scene) {
   const front = new T.Mesh(new T.PlaneGeometry(3.84,2.49),glass);
   front.position.set(0,1.81,1.273);
   cabinet.add(front);
-  const back = new T.Mesh(new T.PlaneGeometry(3.8,2.46),new T.MeshStandardMaterial({color:0x62706e,roughness:.47,metalness:.38,side:T.DoubleSide}));
+  const back = new T.Mesh(new T.PlaneGeometry(3.8,2.46),new T.MeshStandardMaterial({color:0xd7e8f0,roughness:.62,metalness:.06,side:T.DoubleSide}));
   back.position.set(0,1.81,-1.266);
   cabinet.add(back);
-  for (const z of m.rods) {
-    const rod = cylinder(cabinet,.054,m.rodLength,[m.rodCenterX,m.rodHeight,z/cabinetScale],metal);
-    rod.rotation.z = Math.PI/2;
-    const collar = cylinder(cabinet,.072,.055,[m.rodCenterX-m.rodLength/2+.03,m.rodHeight,z/cabinetScale],graphite);
-    collar.rotation.z = Math.PI/2;
-  }
-  block(cabinet,[.10,.53,.76],[1.82,.86,0],metal,.013);
   for (const {minX,maxX,minZ,maxZ} of trayPanels) {
-    block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],graphite);
+    block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],tray);
   }
-  block(cabinet,[.026,.016,1.19],[m.chute.edgeX+.017,m.trayHeight+.005,.655],amber,.006);
-  block(cabinet,[1.10,.016,.026],[-1.31,m.trayHeight+.005,m.chute.edgeZ-.017],amber,.006);
+  for (const {size,position} of chuteGuards) {
+    block(cabinet,size,position,acrylic,.007);
+    block(cabinet,[size[0],.012,size[2]],[position[0],position[1]+size[1]/2-.006,position[2]],trim,.004);
+  }
   block(cabinet,[1.10,.025,1.19],[-1.31,.085,.655],rubber);
-  scene.add(new T.HemisphereLight(0xe8f2ef,0x756a59,1.65));
-  const key = new T.DirectionalLight(0xffeddb,1.8);
+  scene.add(new T.HemisphereLight(0xf4fbff,0xa3b8cf,1.65));
+  const key = new T.DirectionalLight(0xf8fcff,1.75);
   key.position.set(3,7,5);
   scene.add(key);
-  const interior = new T.PointLight(0xfff0d6,5.4*cabinetScale**2,5*cabinetScale,2);
+  const interior = new T.PointLight(0xecfaff,6.6*cabinetScale**2,5*cabinetScale,2);
   interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
   scene.add(interior);
 }

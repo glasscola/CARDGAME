@@ -67,7 +67,7 @@ async function start() {
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
-  let length = HOME_LENGTH, startingLength = length, blockedFor = 0;
+  let length = HOME_LENGTH, startingLength = length, blockedFor = 0, unhooking = false;
   let total = 0, previousScore = 0;
 
   const controls = connectInput({drop:begin,reset,changeView(index) {
@@ -82,6 +82,7 @@ async function start() {
     elapsed = 0;
     from.copy(anchor);
     startingLength = length;
+    if (name==='lift') unhooking = false;
     status.textContent = messages[name];
     dropButton.disabled = name !== 'aim' || physics.boxes.every(box=>!box.active);
     controls.setEnabled(!dropButton.disabled);
@@ -142,14 +143,24 @@ async function start() {
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
       const pressure = clamp(physics.state.slack/.17,0,1);
       length = Math.min(MAX_LENGTH,length+STEP*lerp(1.04,.23,pressure));
-      if (obstructed) status.textContent = '집게가 걸려 기울고 있어요';
+      if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
       if (blockedFor>.25 || length>=MAX_LENGTH || elapsed>MAX_LENGTH/1.04+1.25) setStage('close');
     } else if (stage === 'close' && elapsed>.64) {
       setStage('lift');
     } else if (stage === 'lift') {
-      const u = clamp(elapsed/Math.max(1.14,(startingLength-HOME_LENGTH)/1.30),0,1);
-      length = lerp(startingLength,HOME_LENGTH,ease(u));
-      if (u===1) setStage('carry');
+      const travelTime = (startingLength-HOME_LENGTH)/1.48;
+      const speed = lerp(.36,1.48,ease(clamp(elapsed/.24,0,1)));
+      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.145));
+      length = Math.max(shortest,length-speed*STEP);
+      const tugging = physics.state.tension>36 && physics.head.linvel().y<.45;
+      if (elapsed>travelTime+.85 && length>HOME_LENGTH+.04) unhooking = true;
+      const message = unhooking ? '걸린 집게를 풀고 있어요' : tugging ? '걸린 집게를 당기는 중' : messages.lift;
+      if (status.textContent!==message) status.textContent = message;
+      if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
+      else if (elapsed>travelTime+2.8) {
+        setStage('aim');
+        status.textContent = '집게가 걸렸어요. 스틱으로 움직이거나 배치를 초기화하세요';
+      }
     } else if (stage === 'carry') {
       const u = clamp(elapsed/1.37,0,1);
       anchor.x = lerp(from.x,chute.x,ease(u));
@@ -168,9 +179,9 @@ async function start() {
   function step() {
     cache();
     updateWinch();
-    const holding = stage==='close' || stage==='lift' || stage==='carry';
+    const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
     const angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
-    physics.step(anchor,length,angle,holding,stage==='lower');
+    physics.step(anchor,length,angle,holding,stage==='lower',stage==='lift');
     physics.boxes.forEach((item,index) => {
       if (!item.active) return;
       const p = item.body.translation();

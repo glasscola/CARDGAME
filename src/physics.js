@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {machine as m,cabinetScale as scale,railHeight,trayPanels} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards} from '../content/machines/bridge-box.js';
 import {boxSize} from '../content/prizes/figure-box/star-observer.js';
 import {clawProfile as profile,fingerProfile} from '../content/claws/three-finger-profile.js';
 
@@ -21,8 +21,8 @@ export async function createPhysics() {
     fixed(cuboid((maxX-minX)/2,.038,(maxZ-minZ)/2),(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2);
   }
   fixed(cuboid(.56,.04,.61),m.chute.x,.04,m.chute.z);
-  for (const z of m.rods) {
-    fixed(R.ColliderDesc.cylinder(m.rodLength*scale/2,.054*scale).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),m.rodCenterX,m.rodHeight,z/scale);
+  for (const {size,position} of chuteGuards) {
+    fixed(cuboid(...size.map(value=>value/2)),...position);
   }
   for (const side of [-1,1]) {
     fixed(cuboid(.03,1.15,1.25),side*1.88,1.73,0);
@@ -38,7 +38,7 @@ export async function createPhysics() {
   const bodyRotation = new Quaternion();
   const delta = new Vector3();
   const segmentRotation = new Quaternion();
-  const state = {slack:0,touching:false,ropePoint};
+  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,ropePoint};
 
   function createRig() {
     const height = railHeight-HOME_LENGTH-ATTACH_Y;
@@ -83,8 +83,8 @@ export async function createPhysics() {
     for (const item of boxes) if (item.active) world.removeRigidBody(item.body);
     boxes.length = 0;
     createRig();
-    for (const {position:[x,y,z],angle} of m.boxes) {
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x*scale,y+(m.rodHeight+.054)*(scale-1),z)
+    for (const {position:[x,z],angle} of m.boxes) {
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x*scale,m.trayHeight*scale+boxSize[1]/2+.009,z*scale)
         .setRotation({x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)})
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.24).setAngularDamping(.27));
       const [halfX,halfY,halfZ] = boxSize.map(size=>size/2-.012);
@@ -93,6 +93,8 @@ export async function createPhysics() {
     }
     anchorPrevious.set(0,railHeight,0);
     state.slack = 0;
+    state.tension = 0;
+    state.distance = HOME_LENGTH;
     state.touching = false;
   }
 
@@ -101,24 +103,30 @@ export async function createPhysics() {
     return ropePoint.set(0,ATTACH_Y,0).applyQuaternion(bodyRotation).add(head.translation());
   }
 
-  function step(anchor,length,angle,holding,measureContact=true) {
+  function step(anchor,length,angle,holding,measureContact=true,lifting=false) {
     resolveRopePoint();
     ropeDirection.copy(anchor).sub(ropePoint);
     const distance = ropeDirection.length();
     const extension = distance-length;
     anchorVelocity.copy(anchor).sub(anchorPrevious).divideScalar(STEP);
     anchorPrevious.copy(anchor);
+    state.tension = 0;
     if (extension > 0) {
       ropeDirection.divideScalar(distance);
       const separation = anchorVelocity.sub(head.velocityAtPoint(ropePoint)).dot(ropeDirection);
-      const tension = Math.max(0,Math.min(48,extension*1900+separation*29));
-      head.applyImpulseAtPoint(ropeDirection.multiplyScalar(tension*STEP),ropePoint,true);
+      // The winch and cable yield under load. Their extension releases through
+      // the suspended bodies' momentum as soon as a snag lets go.
+      const stiffness = lifting ? 470 : 1900;
+      const damping = lifting ? 7.5 : 29;
+      state.tension = Math.max(0,Math.min(lifting ? 62 : 48,extension*stiffness+separation*damping));
+      head.applyImpulseAtPoint(ropeDirection.multiplyScalar(state.tension*STEP),ropePoint,true);
     }
     for (const finger of fingers) {
       finger.joint.configureMotorPosition(angle,holding ? 4.6 : 2.4,holding ? .22 : .17);
     }
     world.step();
-    state.slack = length - anchor.distanceTo(resolveRopePoint());
+    state.distance = anchor.distanceTo(resolveRopePoint());
+    state.slack = length - state.distance;
     state.touching = false;
     if (!measureContact) return;
     const realContact = collider => {
