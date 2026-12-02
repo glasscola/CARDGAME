@@ -95,7 +95,10 @@ export function makeCabinet(scene) {
   scene.fog = new T.FogExp2(0x272e2e,.072);
   const cabinet = new T.Group();
   scene.add(cabinet);
-  block(cabinet,[4.04,.44,2.85],[0,.29,0],enamel,.065);
+  for (const z of [-1.37,1.37]) block(cabinet,[4.04,.44,.13],[0,.29,z],enamel,.04);
+  for (const x of [-1.94,1.94]) block(cabinet,[.16,.44,2.62],[x,.29,0],enamel,.04);
+  block(cabinet,[.052,.37,1.20],[m.chute.edgeX,.29,.65],rubber,.007);
+  block(cabinet,[1.10,.37,.052],[-1.31,.29,m.chute.edgeZ],rubber,.007);
   block(cabinet,[4.06,.12,2.86],[0,.10,0],graphite,.038);
   block(cabinet,[3.99,.09,.16],[0,.53,1.30],metal,.025);
   block(cabinet,[3.99,.09,.16],[0,.53,-1.30],metal,.025);
