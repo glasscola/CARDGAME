@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m,trayPanels} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale,trayPanels} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
 const enamel = new T.MeshStandardMaterial({color:0xded9c7,metalness:.17,roughness:.39});
@@ -87,6 +87,7 @@ function floor(scene) {
   const contact = new T.Mesh(new T.PlaneGeometry(6.5,4.6),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvasShadow),transparent:true,depthWrite:false}));
   contact.rotation.x = -Math.PI/2;
   contact.position.y = .008;
+  contact.scale.setScalar(cabinetScale);
   scene.add(contact);
 }
 
@@ -94,6 +95,7 @@ export function makeCabinet(scene) {
   floor(scene);
   scene.fog = new T.FogExp2(0x272e2e,.072);
   const cabinet = new T.Group();
+  cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
   for (const z of [-1.37,1.37]) block(cabinet,[4.04,.44,.13],[0,.29,z],enamel,.04);
   for (const x of [-1.94,1.94]) block(cabinet,[.16,.44,2.62],[x,.29,0],enamel,.04);
@@ -144,9 +146,9 @@ export function makeCabinet(scene) {
   back.position.set(0,1.81,-1.266);
   cabinet.add(back);
   for (const z of m.rods) {
-    const rod = cylinder(cabinet,.054,m.rodLength,[m.rodCenterX,m.rodHeight,z],metal);
+    const rod = cylinder(cabinet,.054,m.rodLength,[m.rodCenterX,m.rodHeight,z/cabinetScale],metal);
     rod.rotation.z = Math.PI/2;
-    const collar = cylinder(cabinet,.072,.055,[m.rodCenterX-m.rodLength/2+.03,m.rodHeight,z],graphite);
+    const collar = cylinder(cabinet,.072,.055,[m.rodCenterX-m.rodLength/2+.03,m.rodHeight,z/cabinetScale],graphite);
     collar.rotation.z = Math.PI/2;
   }
   block(cabinet,[.10,.53,.76],[1.82,.86,0],metal,.013);
@@ -160,8 +162,8 @@ export function makeCabinet(scene) {
   const key = new T.DirectionalLight(0xffeddb,1.8);
   key.position.set(3,7,5);
   scene.add(key);
-  const interior = new T.PointLight(0xfff0d6,5.4,5,2);
-  interior.position.set(0,2.98,.45);
+  const interior = new T.PointLight(0xfff0d6,5.4*cabinetScale**2,5*cabinetScale,2);
+  interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
   scene.add(interior);
 }
 

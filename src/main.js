@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
-import {machine as m} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,railHeight,chute} from '../content/machines/bridge-box.js';
 import {makeBoxDesign} from '../content/prizes/figure-box/star-observer.js';
 import {makeClaw} from '../content/claws/three-finger.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
@@ -16,7 +16,7 @@ const score = document.querySelector('#score');
 const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
-const MAX_LENGTH = 1.78;
+const MAX_LENGTH = 1.78+(m.railHeight-m.trayHeight)*(scale-1);
 
 async function start() {
   const viewport = document.querySelector('#viewport');
@@ -32,8 +32,8 @@ async function start() {
   environment.dispose();
   pmrem.dispose();
   const camera = new T.PerspectiveCamera(38,1,.05,45);
-  const target = new T.Vector3(0,1.67,0);
-  const viewOffsets = m.views.map(view => new T.Vector3(...view));
+  const target = new T.Vector3(0,1.67*scale,0);
+  const viewOffsets = m.views.map(view => new T.Vector3(...view).multiplyScalar(scale));
   const cameraOffset = viewOffsets[0].clone();
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   new ResizeObserver(() => {
@@ -47,6 +47,7 @@ async function start() {
 
   makeCabinet(scene);
   const claw = makeClaw(scene);
+  claw.rail.scale.x = scale;
   const makeBox = makeBoxDesign();
   const physics = await createPhysics();
   const boxMeshes = physics.boxes.map(() => {
@@ -58,7 +59,7 @@ async function start() {
   const rigMeshes = [claw.spindle,...claw.fingers].map(snapshot);
   const boxSnapshots = boxMeshes.map(snapshot);
   const currentRotation = new T.Quaternion();
-  const anchor = new T.Vector3(0,m.railHeight,0);
+  const anchor = new T.Vector3(0,railHeight,0);
   const previousAnchor = anchor.clone();
   const displayAnchor = anchor.clone();
   const displayAttachment = new T.Vector3();
@@ -111,7 +112,7 @@ async function start() {
     physics.reset();
     total = previousScore = 0;
     score.textContent = '0';
-    anchor.set(0,m.railHeight,0);
+    anchor.set(0,railHeight,0);
     velocity.set(0,0,0);
     inputView = null;
     length = HOME_LENGTH;
@@ -129,8 +130,8 @@ async function start() {
     desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle)).multiplyScalar(1.36);
     velocity.lerp(desired,1-Math.exp(-(right || down ? 12 : 19)*STEP));
     anchor.addScaledVector(velocity,STEP);
-    anchor.x = clamp(anchor.x,-m.bounds.x,m.bounds.x);
-    anchor.z = clamp(anchor.z,-m.bounds.z,m.bounds.z);
+    anchor.x = clamp(anchor.x,-m.bounds.x*scale,m.bounds.x*scale);
+    anchor.z = clamp(anchor.z,-m.bounds.z*scale,m.bounds.z*scale);
   }
 
   function updateWinch() {
@@ -142,17 +143,17 @@ async function start() {
       const pressure = clamp(physics.state.slack/.17,0,1);
       length = Math.min(MAX_LENGTH,length+STEP*lerp(1.04,.23,pressure));
       if (obstructed) status.textContent = '집게가 걸려 기울고 있어요';
-      if (blockedFor>.25 || length>=MAX_LENGTH || elapsed>2.30) setStage('close');
+      if (blockedFor>.25 || length>=MAX_LENGTH || elapsed>MAX_LENGTH/1.04+1.25) setStage('close');
     } else if (stage === 'close' && elapsed>.64) {
       setStage('lift');
     } else if (stage === 'lift') {
-      const u = clamp(elapsed/1.14,0,1);
+      const u = clamp(elapsed/Math.max(1.14,(startingLength-HOME_LENGTH)/1.30),0,1);
       length = lerp(startingLength,HOME_LENGTH,ease(u));
       if (u===1) setStage('carry');
     } else if (stage === 'carry') {
       const u = clamp(elapsed/1.37,0,1);
-      anchor.x = lerp(from.x,m.chute.x,ease(u));
-      anchor.z = lerp(from.z,m.chute.z,ease(u));
+      anchor.x = lerp(from.x,chute.x,ease(u));
+      anchor.z = lerp(from.z,chute.z,ease(u));
       if (u===1) setStage('release');
     } else if (stage === 'release' && elapsed>.48) {
       setStage('settle');
@@ -173,7 +174,7 @@ async function start() {
     physics.boxes.forEach((item,index) => {
       if (!item.active) return;
       const p = item.body.translation();
-      if (p.y < m.chute.captureY && Math.abs(p.x-m.chute.x)<m.chute.halfX && Math.abs(p.z-m.chute.z)<m.chute.halfZ) {
+      if (p.y < chute.captureY && Math.abs(p.x-chute.x)<chute.halfX && Math.abs(p.z-chute.z)<chute.halfZ) {
         item.active = boxMeshes[index].visible = false;
         physics.world.removeRigidBody(item.body);
         score.textContent = String(++total);
@@ -189,7 +190,7 @@ async function start() {
 
   function draw(alpha,dt) {
     displayAnchor.copy(previousAnchor).lerp(anchor,alpha);
-    claw.rail.position.set(0,m.railHeight,displayAnchor.z);
+    claw.rail.position.set(0,railHeight,displayAnchor.z);
     claw.carriage.position.copy(displayAnchor);
     interpolate(rigMeshes[0],physics.head,alpha);
     physics.fingers.forEach(({body},index)=>interpolate(rigMeshes[index+1],body,alpha));
