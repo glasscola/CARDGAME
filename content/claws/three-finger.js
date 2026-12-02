@@ -39,7 +39,8 @@ export function makeClaw(scene) {
   const rail = new T.Group();
   const carriage = new T.Group();
   const spindle = new T.Group();
-  const lines = [tube(scene,.009,1,[0,0,0],rubber,9),tube(scene,.009,1,[0,0,0],rubber,9)];
+  const lines = Array.from({length:12},()=>tube(scene,.009,1,[0,0,0],rubber,9));
+  const railCable = Array.from({length:16},()=>tube(scene,.017,1,[0,0,0],rubber,9));
   for (const z of [-.125,.125]) tube(rail,.027,3.73,[0,.035,z],chrome).rotation.z=Math.PI/2;
   for (const x of [-1.83,1.83]) {
     block(rail,[.13,.145,.39],[x,.018,0],metal,.018);
@@ -59,27 +60,24 @@ export function makeClaw(scene) {
   tube(spindle,.106,.066,[0,.11,0],zinc);
   tube(spindle,.111,.042,[0,-.037,0],cobalt);
   tube(spindle,.095,.067,[0,-.091,0],zinc);
-  tube(spindle,.037,.181,[0,-.174,0],chrome);
-  tube(spindle,.088,.042,[0,-.241,0],chrome);
+  const slider = new T.Group();
+  spindle.add(slider);
+  tube(slider,.037,.181,[0,-.174,0],chrome);
+  tube(slider,.088,.042,[0,-.241,0],chrome);
   tube(spindle,.027,.047,[0,.171,0],black);
   coil(spindle);
-  for (const a of profile.angles) {
-    const x=Math.cos(a), z=Math.sin(a);
-    const link=block(spindle,[.035,.178,.046],[x*.109,-.167,z*.109],cobalt,.008);
-    along.set(x*.067,-.134,z*.067).normalize();
-    link.quaternion.setFromUnitVectors(up,along);
-  }
+  const links = profile.angles.map(()=>block(scene,[.035,1,.046],[0,0,0],cobalt,.008));
 
   const fingers = profile.angles.map(angle => {
     const root = new T.Group();
     const {points,axis} = fingerProfile(angle);
     const curve = new T.CatmullRomCurve3(points.map(p=>new T.Vector3().copy(p)));
-    const finger = new T.Mesh(new T.TubeGeometry(curve,28,profile.bladeRadius*.84,10,false),chrome);
+    const finger = new T.Mesh(new T.TubeGeometry(curve,28,profile.bladeRadius*.96,10,false),chrome);
     root.add(finger);
     const bolt = tube(root,.045,.085,[0,0,0],zinc,16);
     bolt.quaternion.setFromUnitVectors(up,new T.Vector3().copy(axis));
     const end = points.at(-1), before = points.at(-2);
-    const cap = new T.Mesh(new T.CapsuleGeometry(profile.padRadius*.91,.045,4,10),rubber);
+    const cap = new T.Mesh(new T.SphereGeometry(profile.padRadius,12,8),rubber);
     cap.position.copy(end);
     cap.quaternion.setFromUnitVectors(up,new T.Vector3().copy(end).sub(before).normalize());
     root.add(cap);
@@ -87,16 +85,50 @@ export function makeClaw(scene) {
     return root;
   });
 
-  const sag = new T.Vector3();
+  const a = new T.Vector3(), b = new T.Vector3();
+  const localRotation = new T.Quaternion(), relative = new T.Quaternion(), axis = new T.Vector3();
   function updateCable(anchor,attachment,length) {
     const span = anchor.distanceTo(attachment);
     const excess = Math.max(0,length-span);
-    sag.copy(anchor).lerp(attachment,.5);
-    sag.x -= Math.min(.27,Math.sqrt(excess*Math.max(.1,span)*.45));
-    segment(lines[0],anchor,sag);
-    segment(lines[1],sag,attachment);
+    const droop = Math.min(.32,Math.sqrt(excess*Math.max(.1,span)*.48));
+    const sample = (out,t) => {
+      out.copy(anchor).lerp(attachment,t);
+      out.x -= droop*Math.sin(Math.PI*t);
+    };
+    a.copy(anchor);
+    lines.forEach((line,i)=>{
+      sample(b,(i+1)/lines.length);
+      segment(line,a,b);
+      a.copy(b);
+    });
+    const fixedX = -rail.scale.x*1.80;
+    a.set(fixedX,anchor.y+.035,anchor.z-.23);
+    railCable.forEach((line,i)=>{
+      const t=(i+1)/railCable.length;
+      const arc=Math.sin(Math.PI*t);
+      b.set(T.MathUtils.lerp(fixedX,anchor.x,t),anchor.y+.035-arc*(.09+.045*(anchor.x-fixedX)),anchor.z-.23+.06*t-.19*arc);
+      segment(line,a,b);
+      a.copy(b);
+    });
+  }
+  function updateLinkage() {
+    localRotation.copy(spindle.quaternion).invert();
+    let angle = 0;
+    fingers.forEach((finger,i)=>{
+      relative.multiplyQuaternions(localRotation,finger.quaternion);
+      axis.copy(fingerProfile(profile.angles[i]).axis);
+      angle += 2*Math.atan2(axis.x*relative.x+axis.z*relative.z,relative.w)/fingers.length;
+    });
+    slider.position.y = -T.MathUtils.clamp((profile.open-angle)/(profile.open-profile.closed),0,1)*.089;
+    fingers.forEach((finger,i)=>{
+      const {points} = fingerProfile(profile.angles[i]);
+      a.set(Math.cos(profile.angles[i])*.084,-.242+slider.position.y,Math.sin(profile.angles[i])*.084)
+        .applyQuaternion(spindle.quaternion).add(spindle.position);
+      b.copy(points[1]).multiplyScalar(.91).applyQuaternion(finger.quaternion).add(finger.position);
+      segment(links[i],a,b);
+    });
   }
   scene.add(rail,carriage,spindle);
-  return {rail,carriage,spindle,fingers,updateCable};
+  return {rail,carriage,spindle,fingers,updateCable,updateLinkage};
 }
 

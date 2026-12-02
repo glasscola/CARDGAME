@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
+import {makeContactShadows} from './contact-shadows.js';
+import {createMachineAudio} from './audio.js';
 import {machine as m,cabinetScale as scale,railHeight,chute} from '../content/machines/bridge-box.js';
 import {makePlush} from '../content/prizes/plush/model.js';
 import {makeClaw} from '../content/claws/three-finger.js';
@@ -14,12 +16,30 @@ const dropButton = document.querySelector('#drop');
 const resetButton = document.querySelector('#reset');
 const score = document.querySelector('#score');
 const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
+const audio = createMachineAudio(document.querySelector('#sound'));
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const MAX_LENGTH = 1.78+(m.railHeight-m.trayHeight)*(scale-1);
 
 async function start() {
   const viewport = document.querySelector('#viewport');
+  const peekOffset = new T.Vector3();
+  let lookPointer = null, lookStart = 0, lookAngle = 0;
+  viewport.addEventListener('pointerdown',event=>{
+    if (view!==0 || lookPointer!==null || event.button!==0) return;
+    lookPointer = event.pointerId;
+    lookStart = event.clientX;
+    viewport.setPointerCapture(lookPointer);
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if (event.pointerId===lookPointer) lookAngle = clamp((event.clientX-lookStart)*.0019,-.25,.25);
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    viewport.addEventListener(type,event=>{
+      if (event.pointerId===lookPointer) { lookPointer = null; lookAngle = 0; }
+    });
+  }
+  document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
   const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.45));
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -55,6 +75,7 @@ async function start() {
     scene.add(mesh);
     return mesh;
   });
+  const updateShadows = makeContactShadows(scene,prizeMeshes.length);
   const snapshot = mesh => ({mesh,position:new T.Vector3(),rotation:new T.Quaternion()});
   const rigMeshes = [claw.spindle,...claw.fingers].map(snapshot);
   const prizeSnapshots = prizeMeshes.map(snapshot);
@@ -64,6 +85,12 @@ async function start() {
   const displayAnchor = anchor.clone();
   const displayAttachment = new T.Vector3();
   const from = new T.Vector3();
+  const carryTarget = new T.Vector3(chute.x,railHeight,chute.z);
+  const carryDelta = new T.Vector3();
+  const extentCenter = new T.Vector3(), extentUp = new T.Vector3();
+  const extentRotation = new T.Quaternion(), pieceRotation = new T.Quaternion();
+  const vertical = new T.Vector3(0,1,0), rollAxis = new T.Vector3(0,0,1);
+  let carryDuration = 0, hadContact = false;
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
@@ -83,6 +110,7 @@ async function start() {
     from.copy(anchor);
     startingLength = length;
     if (name==='lift') unhooking = false;
+    if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/1.65);
     status.textContent = messages[name];
     dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active);
     controls.setEnabled(!dropButton.disabled);
@@ -90,7 +118,10 @@ async function start() {
 
   function begin() {
     if (dropButton.disabled) return;
-    velocity.set(0,0,0);
+    audio.unlock();
+    audio.click();
+    dropButton.animate([{transform:'translateY(3px)'},{transform:'translateY(0)'}],{duration:160});
+    hadContact = false;
     blockedFor = 0;
     setStage('lower');
   }
@@ -123,6 +154,17 @@ async function start() {
     setStage('aim');
   }
 
+  function moveAnchor() {
+    anchor.addScaledVector(velocity,STEP);
+    for (const axis of ['x','z']) {
+      const limit = m.bounds[axis]*scale;
+      if (Math.abs(anchor[axis])>=limit) {
+        anchor[axis] = clamp(anchor[axis],-limit,limit);
+        velocity[axis] = 0;
+      }
+    }
+  }
+
   function aim() {
     const [right,down] = controls.direction;
     if (!right && !down) inputView = null;
@@ -130,18 +172,26 @@ async function start() {
     const [x,,z] = m.views[inputView ?? view];
     const angle = Math.atan2(x,z);
     desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle)).multiplyScalar(1.36);
+    for (const axis of ['x','z']) {
+      const remaining = m.bounds[axis]*scale - Math.sign(desired[axis])*anchor[axis];
+      const limit = Math.sqrt(2*7*Math.max(0,remaining));
+      desired[axis] = clamp(desired[axis],-limit,limit);
+    }
     velocity.lerp(desired,1-Math.exp(-(right || down ? 12 : 19)*STEP));
-    anchor.addScaledVector(velocity,STEP);
-    anchor.x = clamp(anchor.x,-m.bounds.x*scale,m.bounds.x*scale);
-    anchor.z = clamp(anchor.z,-m.bounds.z*scale,m.bounds.z*scale);
+    moveAnchor();
   }
 
   function updateWinch() {
     elapsed += STEP;
     if (stage === 'aim') aim();
     if (stage === 'lower') {
-      const obstructed = physics.state.touching && physics.state.slack > .045;
+      velocity.multiplyScalar(Math.exp(-15*STEP));
+      moveAnchor();
+      const multipleFeet = physics.state.contactCount > 1;
+      const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .082);
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
+      if (physics.state.hardContact && !hadContact) audio.touch();
+      hadContact = physics.state.hardContact;
       const pressure = clamp(physics.state.slack/.17,0,1);
       length = Math.min(MAX_LENGTH,length+STEP*lerp(1.04,.23,pressure));
       if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
@@ -154,7 +204,7 @@ async function start() {
       const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.145));
       length = Math.max(shortest,length-speed*STEP);
       const tugging = physics.state.tension>36 && physics.head.linvel().y<.45;
-      if (elapsed>travelTime+.85 && length>HOME_LENGTH+.04) unhooking = true;
+      if ((tugging && elapsed>travelTime+.32) || (elapsed>travelTime+1.1 && length>HOME_LENGTH+.04)) unhooking = true;
       const message = unhooking ? '걸린 집게를 풀고 있어요' : tugging ? '걸린 집게를 당기는 중' : messages.lift;
       if (status.textContent!==message) status.textContent = message;
       if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
@@ -163,9 +213,8 @@ async function start() {
         status.textContent = '집게가 걸렸어요. 스틱으로 움직이거나 배치를 초기화하세요';
       }
     } else if (stage === 'carry') {
-      const u = clamp(elapsed/1.37,0,1);
-      anchor.x = lerp(from.x,chute.x,ease(u));
-      anchor.z = lerp(from.z,chute.z,ease(u));
+      const u = clamp(elapsed/carryDuration,0,1);
+      anchor.copy(from).lerp(carryTarget,ease(u));
       if (u===1) setStage('release');
     } else if (stage === 'release' && elapsed>.48) {
       setStage('settle');
@@ -177,16 +226,29 @@ async function start() {
     }
   }
 
+  function clearedOpening(item) {
+    const p = item.body.translation();
+    if (p.y>=chute.captureY || Math.abs(p.x-chute.x)>=chute.halfX || Math.abs(p.z-chute.z)>=chute.halfZ) return false;
+    extentRotation.copy(item.body.rotation());
+    return item.extent.every(piece => {
+      extentCenter.copy(piece.center).applyQuaternion(extentRotation).add(p);
+      pieceRotation.setFromAxisAngle(rollAxis,piece.roll).premultiply(extentRotation).invert();
+      extentUp.copy(vertical).applyQuaternion(pieceRotation).multiply(piece.size);
+      return extentCenter.y+extentUp.length() < m.trayHeight*scale-.035;
+    });
+  }
+
   function step() {
     cache();
     updateWinch();
     const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
     const angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
-    physics.step(anchor,length,angle,holding,stage==='lower',stage==='lift');
+    const grip = stage==='close' ? 5.35 : stage==='lift' ? lerp(5.35,3.8,ease(clamp((startingLength-length-.22)/.7,0,1))) : 3.8;
+    physics.step(anchor,length,angle,holding,stage==='lower',stage==='lift',grip);
     physics.prizes.forEach((item,index) => {
       if (!item.active) return;
-      const p = item.body.translation();
-      if (p.y < chute.captureY && Math.abs(p.x-chute.x)<chute.halfX && Math.abs(p.z-chute.z)<chute.halfZ) {
+      if (clearedOpening(item)) {
+        audio.prize();
         item.active = prizeMeshes[index].visible = false;
         physics.world.removeRigidBody(item.body);
         score.textContent = String(++total);
@@ -211,9 +273,14 @@ async function start() {
     });
     displayAttachment.set(0,.185,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
-    cameraOffset.lerp(viewOffsets[view],reduceMotion.matches ? 1 : 1-Math.exp(-14*dt));
+    claw.updateLinkage();
+    peekOffset.copy(viewOffsets[view]).applyAxisAngle(vertical,view===0 ? lookAngle : 0);
+    cameraOffset.lerp(peekOffset,reduceMotion.matches ? 1 : 1-Math.exp(-14*dt));
     camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.90/camera.aspect)).add(target);
     camera.lookAt(target);
+    const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
+    audio.update(stage,horizontalSpeed,physics.state.tension);
+    updateShadows(prizeMeshes);
     renderer.render(scene,camera);
   }
 

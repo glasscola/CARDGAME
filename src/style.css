@@ -30,3 +30,12 @@ header{height:65px;display:flex;justify-content:space-between;align-items:center
 @media(max-width:620px){.arcade{padding:0 6px 8px}header{height:52px;padding-inline:6px}.brand{gap:7px}.brand strong{font-size:.95rem}.brand span{font-size:.68rem}.stage{height:clamp(275px,calc(100dvh - 188px),700px)}.deck{min-height:124px;padding:6px 10px 10px;gap:5px}.views{top:7px;left:7px}.views button,#reset{padding:6px 8px;font-size:.76rem}#joystick{width:102px;height:88px}#stick-help,#status{font-size:.72rem}#drop{width:74px;height:74px;font-size:.95rem}.screw{display:none}}
 @media(prefers-reduced-motion:reduce){.stick-ball,.stick-shaft{transition:none}}
 
+
+.stick-well{perspective:150px}
+.stick-lever{position:absolute;inset:0;transform-origin:50% 77%;transition:transform .13s ease-out;pointer-events:none}
+.held .stick-lever{transition:none}
+.sound{position:absolute;bottom:9px;right:12px;font-size:.82rem;background:#f6fbff;border:1px solid #a1baca;border-radius:5px;padding:4px 8px}
+@media(max-width:620px){.sound{bottom:5px;right:5px;font-size:.72rem;padding:2px 5px}}
+@media(prefers-reduced-motion:reduce){.stick-lever{transition:none}}
+
+#viewport{touch-action:pan-y}
