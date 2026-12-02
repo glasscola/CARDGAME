@@ -70,6 +70,7 @@ async function start() {
   const tilt = new T.Quaternion();
   const oldTilt = new T.Quaternion();
   const jawPosition = new T.Vector3();
+  const boxRotation = new T.Quaternion();
   const downAxis = new T.Vector3(0,-1,0);
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
@@ -255,7 +256,8 @@ async function start() {
       if (item.active) {
         const {mesh,position,rotation} = visuals[i];
         mesh.position.copy(position).lerp(item.body.translation(),alpha);
-        mesh.quaternion.copy(rotation).slerp(item.body.rotation(),alpha);
+        boxRotation.copy(item.body.rotation());
+        mesh.quaternion.copy(rotation).slerp(boxRotation,alpha);
       }
     }
     claw.cursor.visible = stage === 'aim';
