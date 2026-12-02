@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m} from '../content/machines/bridge-box.js';
+import {machine as m,trayPanels} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
 const enamel = new T.MeshStandardMaterial({color:0xded9c7,metalness:.17,roughness:.39});
@@ -97,7 +97,9 @@ export function makeCabinet(scene) {
   scene.add(cabinet);
   block(cabinet,[4.04,.44,2.85],[0,.29,0],enamel,.065);
   block(cabinet,[4.06,.12,2.86],[0,.10,0],graphite,.038);
-  block(cabinet,[3.99,.09,2.76],[0,.53,0],metal,.025);
+  block(cabinet,[3.99,.09,.16],[0,.53,1.30],metal,.025);
+  block(cabinet,[3.99,.09,.16],[0,.53,-1.30],metal,.025);
+  for (const x of [-1.94,1.94]) block(cabinet,[.13,.09,2.54],[x,.53,0],metal,.023);
   for (const z of [-1.29,1.29]) block(cabinet,[4.04,.28,.18],[0,3.23,z],graphite,.05);
   for (const x of [-1.93,1.93]) block(cabinet,[.18,.28,2.5],[x,3.23,0],graphite,.05);
   block(cabinet,[3.89,.203,.06],[0,3.235,1.385],enamel,.018);
@@ -109,6 +111,13 @@ export function makeCabinet(scene) {
   sign(cabinet,'PRIZE OUT',[.78,.103],[-1.3,.30,1.507]);
   block(cabinet,[.28,.22,.043],[1.62,.28,1.438],metal,.017);
   block(cabinet,[.12,.026,.022],[1.62,.32,1.47],rubber,.006);
+  block(cabinet,[.73,.22,.046],[.64,.26,1.438],metal,.014);
+  for (let row=0;row<3;row++) {
+    for (let col=0;col<7;col++) block(cabinet,[.065,.014,.009],[.385+col*.085,.21+row*.045,1.465],rubber,.003);
+  }
+  for (const x of [.33,.95]) fastener(cabinet,x,.26,1.466);
+  const lock = cylinder(cabinet,.038,.023,[1.62,.224,1.467],graphite,24);
+  lock.rotation.x = Math.PI/2;
   for (const x of [-1.92,1.92]) {
     for (const z of [-1.27,1.27]) {
       block(cabinet,[.092,2.54,.102],[x,1.825,z],metal,.014);
@@ -138,9 +147,12 @@ export function makeCabinet(scene) {
     collar.rotation.z = Math.PI/2;
   }
   block(cabinet,[.10,.53,.76],[1.82,.86,0],metal,.013);
-  block(cabinet,[3.69,.034,2.50],[0,m.trayHeight-.04,0],graphite);
-  block(cabinet,[.96,.019,.94],[m.chute.x,m.trayHeight-.015,m.chute.z],amber,.009);
-  block(cabinet,[.84,.021,.82],[m.chute.x,m.trayHeight-.004,m.chute.z],rubber,.011);
+  for (const {minX,maxX,minZ,maxZ} of trayPanels) {
+    block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],graphite);
+  }
+  block(cabinet,[.026,.016,1.19],[m.chute.edgeX+.017,m.trayHeight+.005,.655],amber,.006);
+  block(cabinet,[1.10,.016,.026],[-1.31,m.trayHeight+.005,m.chute.edgeZ-.017],amber,.006);
+  block(cabinet,[1.10,.025,1.19],[-1.31,.085,.655],rubber);
   scene.add(new T.HemisphereLight(0xe8f2ef,0x756a59,1.65));
   const key = new T.DirectionalLight(0xffeddb,1.8);
   key.position.set(3,7,5);

@@ -1,53 +1,140 @@
 import R from '@dimforge/rapier3d-compat';
-import {machine as m} from '../content/machines/bridge-box.js';
+import {Vector3, Quaternion} from 'three';
+import {machine as m,trayPanels} from '../content/machines/bridge-box.js';
 import {boxSize} from '../content/prizes/figure-box/star-observer.js';
-import {jawSize} from '../content/claws/twin-flat.js';
+import {clawProfile as profile,fingerProfile} from '../content/claws/three-finger-profile.js';
 
-export const STEP = 1/60;
+export const STEP = 1/120;
+export const HOME_LENGTH = .20;
+const ATTACH_Y = .185;
+const up = new Vector3(0,1,0);
 
 export async function createPhysics() {
   await R.init();
   const world = new R.World({x:0,y:-9.81,z:0});
   world.timestep = STEP;
-  world.numSolverIterations = 8;
-  const fixed = (shape,x,y,z) => world.createCollider(shape.setTranslation(x,y,z).setFriction(.58));
-  fixed(R.ColliderDesc.cuboid(1.86,.038,1.255),0,m.trayHeight-.038,0);
+  world.numSolverIterations = 18;
+  world.maxCcdSubsteps = 6;
+  const fixed = (shape,x,y,z) => world.createCollider(shape.setTranslation(x,y,z).setFriction(.55));
+  for (const {minX,maxX,minZ,maxZ} of trayPanels) {
+    fixed(R.ColliderDesc.cuboid((maxX-minX)/2,.038,(maxZ-minZ)/2),(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2);
+  }
+  fixed(R.ColliderDesc.cuboid(.56,.04,.61),m.chute.x,.04,m.chute.z);
   for (const z of m.rods) {
     fixed(R.ColliderDesc.cylinder(m.rodLength/2,.054).setRotation({x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2}),m.rodCenterX,m.rodHeight,z);
   }
   for (const side of [-1,1]) {
-    fixed(R.ColliderDesc.cuboid(.03,.8,1.25),side*1.88,1.04,0);
-    fixed(R.ColliderDesc.cuboid(1.86,.8,.03),0,1.04,side*1.28);
+    fixed(R.ColliderDesc.cuboid(.03,1.15,1.25),side*1.88,1.73,0);
+    fixed(R.ColliderDesc.cuboid(1.86,1.15,.03),0,1.73,side*1.28);
   }
-  const jaws = [-1,1].map(side => {
-    const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(side*.64,2.17,0).setCcdEnabled(true));
-    const [x,y,z] = jawSize.map(size=>size/2);
-    const collider = world.createCollider(R.ColliderDesc.cuboid(x,y,z).setFriction(1.05),body);
-    return {body,collider};
-  });
   const boxes = [];
+  const fingers = [];
+  let head;
+  let anchorPrevious = new Vector3();
+  const ropePoint = new Vector3();
+  const ropeDirection = new Vector3();
+  const anchorVelocity = new Vector3();
+  const bodyRotation = new Quaternion();
+  const delta = new Vector3();
+  const segmentRotation = new Quaternion();
+  const state = {slack:0,touching:false,ropePoint};
+
+  function createRig() {
+    const height = m.railHeight-HOME_LENGTH-ATTACH_Y;
+    head = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,height,0)
+      .setCcdEnabled(true).setSoftCcdPrediction(.018).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
+      .setAdditionalSolverIterations(6));
+    const housing = world.createCollider(R.ColliderDesc.capsule(.12,.103).setMass(.45).setFriction(.37),head);
+    for (const angle of profile.angles) {
+      const {hinge,axis,points} = fingerProfile(angle);
+      const initial = new Quaternion().setFromAxisAngle(axis,profile.open);
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(hinge.x,height+hinge.y,hinge.z)
+        .setRotation(initial).setCcdEnabled(true).setSoftCcdPrediction(.018).setCanSleep(false).setAdditionalSolverIterations(5));
+      const colliders = [];
+      for (let i=1;i<points.length;i++) {
+        const a=points[i-1], b=points[i];
+        delta.copy(b).sub(a);
+        const halfLength=delta.length()/2;
+        segmentRotation.setFromUnitVectors(up,delta.normalize());
+        const shape = R.ColliderDesc.capsule(halfLength,profile.bladeRadius)
+          .setRotation(segmentRotation).setTranslation((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)
+          .setMass(.021).setFriction(.38);
+        colliders.push(world.createCollider(shape,body));
+      }
+      const tip = points.at(-1);
+      colliders.push(world.createCollider(R.ColliderDesc.ball(profile.padRadius).setTranslation(tip.x,tip.y,tip.z)
+        .setMass(.026).setFriction(1.45).setFrictionCombineRule(R.CoefficientCombineRule.Max),body));
+      const joint = world.createImpulseJoint(R.JointData.revolute(hinge,{x:0,y:0,z:0},axis),head,body,true);
+      joint.setContactsEnabled(false);
+      joint.configureMotorModel(R.MotorModel.ForceBased);
+      joint.setLimits(-.78,.40);
+      fingers.push({body,joint,colliders});
+    }
+    state.collider = housing;
+  }
+
   function reset() {
+    if (head) {
+      for (const {body} of fingers) world.removeRigidBody(body);
+      world.removeRigidBody(head);
+    }
+    fingers.length = 0;
     for (const item of boxes) if (item.active) world.removeRigidBody(item.body);
     boxes.length = 0;
+    createRig();
     for (const {position,angle} of m.boxes) {
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...position)
         .setRotation({x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)})
-        .setCcdEnabled(true).setLinearDamping(.28).setAngularDamping(.32));
+        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.24).setAngularDamping(.27));
       const [x,y,z] = boxSize.map(size=>size/2-.012);
-      const collider = world.createCollider(R.ColliderDesc.roundCuboid(x,y,z,.012).setMass(.36).setFriction(.62),body);
-      boxes.push({body,collider,active:true});
+      const shape = R.ColliderDesc.roundCuboid(x,y,z,.012).setMass(.32).setFriction(.62);
+      boxes.push({body,collider:world.createCollider(shape,body),active:true});
     }
+    anchorPrevious.set(0,m.railHeight,0);
+    state.slack = 0;
+    state.touching = false;
   }
-  function touching(first,second) {
-    let contact = false;
-    world.contactPair(first,second,manifold => {
-      for (let i=0;i<manifold.numContacts();i++) contact ||= manifold.contactDist(i) < .018;
-    });
-    return contact;
+
+  function resolveRopePoint() {
+    bodyRotation.copy(head.rotation());
+    return ropePoint.set(0,ATTACH_Y,0).applyQuaternion(bodyRotation).add(head.translation());
   }
-  function grabCandidate() {
-    return boxes.find(item => item.active && jaws.every(jaw => touching(jaw.collider,item.collider)));
+
+  function step(anchor,length,angle,holding,measureContact=true) {
+    resolveRopePoint();
+    ropeDirection.copy(anchor).sub(ropePoint);
+    const distance = ropeDirection.length();
+    const extension = distance-length;
+    anchorVelocity.copy(anchor).sub(anchorPrevious).divideScalar(STEP);
+    anchorPrevious.copy(anchor);
+    if (extension > 0) {
+      ropeDirection.divideScalar(distance);
+      const separation = anchorVelocity.sub(head.velocityAtPoint(ropePoint)).dot(ropeDirection);
+      const tension = Math.max(0,Math.min(48,extension*1900+separation*29));
+      head.applyImpulseAtPoint(ropeDirection.multiplyScalar(tension*STEP),ropePoint,true);
+    }
+    for (const finger of fingers) {
+      finger.joint.configureMotorPosition(angle,holding ? 4.6 : 2.4,holding ? .22 : .17);
+    }
+    world.step();
+    state.slack = length - anchor.distanceTo(resolveRopePoint());
+    state.touching = false;
+    if (!measureContact) return;
+    const realContact = collider => {
+      world.contactPairsWith(collider, other => {
+        const body = other.parent();
+        if (body && (body.handle === head.handle || fingers.some(f=>f.body.handle===body.handle))) return;
+        world.contactPair(collider,other,manifold => {
+          for (let i=0;i<manifold.numContacts();i++) {
+            if (manifold.contactDist(i) < .007) state.touching = true;
+          }
+        });
+      });
+    };
+    realContact(state.collider);
+    for (const finger of fingers) for (const collider of finger.colliders) realContact(collider);
   }
   reset();
-  return {world,jaws,boxes,reset,grabCandidate};
+  resolveRopePoint();
+  return {world,boxes,fingers,get head(){return head;},state,reset,step};
 }
