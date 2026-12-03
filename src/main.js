@@ -403,7 +403,7 @@ async function start() {
     camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.90/camera.aspect)).add(target);
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
-    audio.update(stage,horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/clawScale);
+    audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/clawScale);
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     updateShadows(prizeMeshes);
