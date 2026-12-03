@@ -95,6 +95,8 @@ async function start() {
 
   const physics = await createPhysics();
   const prizeMeshes = [];
+  const deformableParts = [];
+  let surfaceCursor = 0;
   const updateShadows = makeContactShadows(scene,maximumPrizeCount);
   const snapshot = mesh => ({mesh,position:new T.Vector3(),rotation:new T.Quaternion()});
   const rigMeshes = [claw.spindle,...claw.fingers].map(snapshot);
@@ -180,6 +182,8 @@ async function start() {
     physics.reset(floor.filter(prize=>prize.batch===0));
     for (const mesh of prizeMeshes) {scene.remove(mesh); disposePlush(mesh);}
     prizeMeshes.length=0;
+    deformableParts.length=0;
+    surfaceCursor=0;
     prizeSnapshots.length=0;
     prizeReveal.reset();
     total = previousScore = 0;
@@ -198,11 +202,13 @@ async function start() {
     physics.addPrizes(top);
     for (let i=0;i<128;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.clearLoadingSpills();
-    for (const {kind,variant,size,layer} of physics.prizes) {
+    for (const prize of physics.prizes) {
+      const {kind,variant,size,layer,flex} = prize;
       const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01});
       scene.add(mesh);
       prizeMeshes.push(mesh);
       prizeSnapshots.push(snapshot(mesh));
+      for (const part of flex) deformableParts.push({prize,part,update:mesh.userData.updateSurface});
     }
     available=prizeMeshes.length;
     stock.textContent='인형 '+available+'개';
@@ -418,6 +424,13 @@ async function start() {
       interpolate(sample,item.body,alpha);
       for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
+    // Bound the expensive vertex and normal work when an entire pile moves.
+    let surfacesUpdated=0;
+    for (let checked=0;checked<deformableParts.length && surfacesUpdated<6;checked++) {
+      const {prize,part,update}=deformableParts[surfaceCursor];
+      surfaceCursor=(surfaceCursor+1)%deformableParts.length;
+      if (prize.active && update(part)) surfacesUpdated++;
+    }
     if (stage==='aim' && !album.open && !physics.prizes.some(item=>item.active && item.delivery && !item.delivery.received)) prizeReveal.showNext();
     displayAttachment.set(0,ATTACH_Y,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
