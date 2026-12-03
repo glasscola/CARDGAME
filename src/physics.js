@@ -10,8 +10,8 @@ export const HOME_LENGTH = .20*clawScale;
 export const ATTACH_Y = .185*clawScale;
 export const MAX_LENGTH = 2.98*clawScale;
 const forceScale = clawScale*clawScale;
-// Preserve the fall time over equivalent distances when the whole cabinet scales up.
-const gravity = 9.81*clawScale;
+// Match gravity to the cabinet scale, with a small increase for the desired drop feel.
+const gravity = 9.81*clawScale*1.08;
 const plushAirDamping = .18;
 const plushContactDamping = .46;
 const up = new Vector3(0,1,0);
