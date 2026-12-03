@@ -138,6 +138,7 @@ export function createPortraitRenderer(renderer,environment) {
   rim.position.set(2,2,-2);
   scene.add(key,rim);
   const models=new Map(), rendererSize=new T.Vector2();
+  const bounds=new T.Box3(),center=new T.Vector3(),dimensions=new T.Vector3();
   return ({kind,variant},useImage)=>{
     const id=kind+':'+variant;
     if (!models.has(id)) {
@@ -150,6 +151,11 @@ export function createPortraitRenderer(renderer,environment) {
     }
     const mesh=models.get(id);
     scene.add(mesh);
+    bounds.setFromObject(mesh).getCenter(center);
+    bounds.getSize(dimensions);
+    const distance=Math.max(dimensions.x,dimensions.y)*2.13+dimensions.z*.38;
+    camera.position.set(center.x+.11,center.y+(plush[kind].shape==='turtle' ? distance*.36 : .18),center.z+distance);
+    camera.lookAt(center);
     renderer.getSize(rendererSize);
     const ratio=renderer.getPixelRatio();
     const shadows=renderer.shadowMap.enabled;

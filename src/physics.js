@@ -1,7 +1,7 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
 import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure,gravity,loadScale,impactScale} from '../content/machines/bridge-box.js';
-import {plush,plushProfile} from '../content/prizes/plush/catalog.js';
+import {plush,plushProfile,plushPose,plushBounds} from '../content/prizes/plush/catalog.js';
 import {createSoftPart} from '../content/prizes/plush/stuffing.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
 
@@ -158,19 +158,18 @@ export async function createPhysics() {
   }
 
   function addPrizes(layout) {
-    const recline = new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-Math.PI/2);
     for (const {position:[x,z],yaw,kind,variant,size,tilt=0,layer=0,lift=0} of layout) {
-      const rotation = new Quaternion().setFromAxisAngle(up,yaw).multiply(recline)
-        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),tilt));
+      const rotation = plushPose(kind,yaw,tilt);
+      const clearance = plush[kind].shape ? -plushBounds(kind,rotation,size).min.y : .23*size;
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
-        .setTranslation(x*scale,m.trayHeight*scale+.23*size+lift,z*scale).setRotation(rotation)
+        .setTranslation(x*scale,m.trayHeight*scale+clearance+lift,z*scale).setRotation(rotation)
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(.85));
       const flex = [], colliders = [];
       const pieces = plushProfile(kind);
       for (const [index,piece] of pieces.entries()) {
         if (piece.visible===false) continue;
-        const mass = (index===0 ? plush[kind].bodyMass : index===1 ? plush[kind].headMass : .014)*(size/clawScale)**3*clawScale;
-        const ear = index===4 || index===7;
+        const mass = (index===0 ? plush[kind].bodyMass : index===1 ? plush[kind].headMass : piece.mass ?? .014)*(size/clawScale)**3*clawScale;
+        const ear = piece.role ? piece.role==='ear' : index===4 || index===7;
         const attach = (extent,center,rotation,fraction) => {
           const half = extent.clone();
           const radius = Math.min(half.x,half.y,half.z)*(index===0 ? .70 : .86);

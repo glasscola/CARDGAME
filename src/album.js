@@ -1,6 +1,7 @@
-import {plush} from '../content/prizes/plush/catalog.js';
+import {plush,zooKinds} from '../content/prizes/plush/catalog.js';
 
-const entries = Object.entries(plush);
+const current = new Set(zooKinds);
+const entries = [...zooKinds,...Object.keys(plush).filter(kind=>!current.has(kind))];
 const speciesNames = {teddy:'곰돌이',bunny:'토끼',kitten:'고양이'};
 const storagePrefix = 'crane-station.album.v1/';
 
@@ -36,11 +37,13 @@ export function createAlbum() {
     const counts = readCounts();
     const cards = document.createDocumentFragment();
     let collected = 0, total = 0;
-    for (const [kind,design] of entries) {
+    for (const kind of entries) {
+      const design=plush[kind];
       const amounts = design.colors.map((_,i)=>counts.get(kind+'/'+i) ?? 0);
       const caught = amounts.reduce((sum,n)=>sum+n,0);
-      if (caught) collected++;
+      if (caught && current.has(kind)) collected++;
       total += caught;
+      if (!current.has(kind) && !caught) continue;
       if ((filter==='owned' && !caught) || (filter==='special' && !design.special)) continue;
       const card = document.createElement('li');
       card.className = caught ? 'caught' : 'unseen';
@@ -54,7 +57,8 @@ export function createAlbum() {
       name.textContent = speciesNames[kind] ?? design.names[0];
       const state = document.createElement('span');
       state.className = 'album-state';
-      state.textContent = (design.special ? '스페셜 · ' : '')+(caught ? caught+'개 획득' : '미획득');
+      state.textContent = (current.has(kind) ? '' : '이전 컬렉션 · ')+(design.special ? '스페셜 · ' : '')+
+        (caught ? caught+'개 획득' : '미획득');
       card.append(portrait,name,state);
       if (caught) {
         const variants = document.createElement('div');
@@ -72,7 +76,7 @@ export function createAlbum() {
       }
       cards.append(card);
     }
-    document.querySelector('#album-progress').textContent = collected+' / '+entries.length+'종  ·  누적 '+total+'개 획득';
+    document.querySelector('#album-progress').textContent = collected+' / '+zooKinds.length+'종  ·  누적 '+total+'개 획득';
     document.querySelector('#album-empty').hidden = cards.childElementCount>0;
     if (!readable) note.textContent = '브라우저 저장 공간에 접근할 수 없어 새 획득 기록은 이 화면을 닫을 때까지만 보관될 수 있어요.';
     list.replaceChildren(cards);
