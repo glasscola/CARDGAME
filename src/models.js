@@ -95,7 +95,7 @@ function floor(scene) {
 
 export function makeCabinet(scene) {
   floor(scene);
-  scene.fog = new T.FogExp2(0xb8d5e8,.031);
+  scene.fog = new T.Fog(0xb8d5e8,25,60);
   const cabinet = new T.Group();
   cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
@@ -176,20 +176,20 @@ export function makeCabinet(scene) {
   }
   block(cabinet,returnRamp.size,returnRamp.center,graphite,.007).rotation.x=returnRamp.slope;
   for (const x of [opening.center-.57,opening.center+.57]) block(cabinet,[.052,.40,1.44],[x,.26,.77],graphite,.01);
-  scene.add(new T.HemisphereLight(0xf4fbff,0xa3b8cf,1.24));
+  scene.add(new T.HemisphereLight(0xf4fbff,0x869cb2,.73));
   const key = new T.DirectionalLight(0xf8fcff,1.18);
   key.position.set(3,7,5).multiplyScalar(clawScale);
   scene.add(key);
-  const interior = new T.PointLight(0xecfaff,6.6*cabinetScale**2,5*cabinetScale,2);
+  const interior = new T.PointLight(0xecfaff,3.9*cabinetScale**2,5*cabinetScale,2);
   interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
   scene.add(interior);
-  const cabinetLight = new T.DirectionalLight(0xe8f8ff,.82);
-  cabinetLight.position.set(.7,3.08,.38).multiplyScalar(cabinetScale);
+  const cabinetLight = new T.DirectionalLight(0xe8f8ff,1.38);
+  cabinetLight.position.set(-1.05,3.08,.64).multiplyScalar(cabinetScale);
   cabinetLight.target.position.set(0,.63,0).multiplyScalar(cabinetScale);
   cabinetLight.castShadow = true;
   cabinetLight.shadow.mapSize.set(768,768);
   Object.assign(cabinetLight.shadow.camera,{left:-3.35*clawScale,right:3.35*clawScale,top:2.35*clawScale,bottom:-2.35*clawScale,near:.25,far:6.8*clawScale});
-  cabinetLight.shadow.normalBias = .025;
+  cabinetLight.shadow.normalBias = .011;
   cabinetLight.shadow.bias = -.0003;
   scene.add(cabinetLight,cabinetLight.target);
   return flap;
