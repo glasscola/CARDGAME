@@ -404,8 +404,25 @@ export async function createPhysics() {
     });
   }
 
+  // A freshly stacked pile waits until it stops moving, then rests like a real one:
+  // nothing creeps until the claw or a falling prize touches it and wakes it.
+  function settlePile(anchor,length,angle,maxSteps=360) {
+    let used = 0;
+    for (let quiet=0;used<maxSteps && quiet<36;used++) {
+      step(anchor,length,angle,false,false);
+      quiet = prizes.every(item=>!item.active || item.body.isSleeping() || !item.moving) ? quiet+1 : 0;
+    }
+    for (const item of prizes) {
+      if (!item.active) continue;
+      item.body.sleep();
+      item.velocity.set(0,0,0);
+      item.quietTime = 0;
+    }
+    return used;
+  }
+
   reset();
   resolveRopePoint();
-  return {world,prizes,fingers,get head(){return head;},state,reset,addPrizes,discardPrize,clearLoadingSpills,step,
+  return {world,prizes,fingers,get head(){return head;},state,reset,addPrizes,discardPrize,clearLoadingSpills,settlePile,step,
     free(){contactEvents.free();world.free();}};
 }
