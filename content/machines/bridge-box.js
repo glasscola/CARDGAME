@@ -1,5 +1,11 @@
 export const cabinetScale = 2.25;
 export const clawScale = cabinetScale/1.5;
+export const railLength = 3.73;
+const modeledRailMeters = 1.44;
+export const metersPerUnit = modeledRailMeters/(railLength*cabinetScale);
+export const gravity = 9.81/metersPerUnit;
+export const loadScale = gravity/(9.81*clawScale*1.08);
+export const impactScale = Math.sqrt(loadScale);
 
 export const machine = {
   width: 3.7, depth: 2.55, railHeight: 3.02, trayHeight: .62,

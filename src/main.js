@@ -6,7 +6,7 @@ import {createAlbum} from './album.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
-import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale} from '../content/machines/bridge-box.js';
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
 import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layout.js';
 import {makeClaw} from '../content/claws/three-finger.js';
@@ -256,26 +256,26 @@ async function start() {
       velocity.multiplyScalar(Math.exp(-15*STEP));
       moveAnchor();
       const multipleFeet = physics.state.bearingCount > 1;
-      const support = physics.state.support/(STEP*clawScale);
+      const support = physics.state.support/(STEP*clawScale*loadScale);
       const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065)*clawScale && (support>1.4 || physics.head.linvel().y>-.18);
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
       const pressure = clamp(physics.state.slack/(.145*clawScale),0,1);
       const payOut = obstructed ? (multipleFeet ? .025 : .16) : lerp(1.04,.29,pressure);
       length = Math.min(MAX_LENGTH,length+STEP*payOut*clawScale);
       if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
-      else if (!obstructed && physics.state.contactCount===1 && physics.state.support>STEP*2) status.textContent = '집게발 하나가 먼저 닿았어요';
+      else if (!obstructed && physics.state.contactCount===1 && support>2/clawScale) status.textContent = '집게발 하나가 먼저 닿았어요';
       if (blockedFor>(multipleFeet ? .19 : .30) || length>=MAX_LENGTH || elapsed>MAX_LENGTH/(1.04*clawScale)+1.35) setStage('close');
     } else if (stage === 'close' && elapsed>.64) {
       setStage('lift');
     } else if (stage === 'lift') {
       const travelTime = (startingLength-HOME_LENGTH)/(1.48*clawScale);
       const speed = clawScale*Math.min(lerp(.36,1.48,ease(clamp(elapsed/.24,0,1))),.17+Math.sqrt(5.2*Math.max(0,(length-HOME_LENGTH)/clawScale)));
-      const resistance = physics.state.resistance/(STEP*clawScale);
+      const resistance = physics.state.resistance/(STEP*clawScale*loadScale);
       const rising = physics.head.linvel().y;
       const closeToRail = length<HOME_LENGTH+.23*clawScale;
-      const roofContact = physics.state.roofLoad>STEP*2*clawScale;
-      const wallLoad = physics.state.sideLoad/(STEP*clawScale);
-      const loading = physics.state.tension>31*clawScale && rising<.24 && physics.state.distance>=HOME_LENGTH+.13*clawScale && !roofContact;
+      const roofContact = physics.state.roofLoad>STEP*2*clawScale*impactScale;
+      const wallLoad = physics.state.sideLoad/(STEP*clawScale*impactScale);
+      const loading = physics.state.tension>31*clawScale*loadScale && rising<.24 && physics.state.distance>=HOME_LENGTH+.13*clawScale && !roofContact;
       const tugging = loading && physics.state.touching && resistance>2.4;
       stalledFor = loading ? stalledFor+STEP : Math.max(0,stalledFor-2*STEP);
       snagTime = tugging ? snagTime+STEP : Math.max(0,snagTime-2*STEP);
@@ -287,7 +287,7 @@ async function start() {
         unhooking = true;
         releaseStarted = elapsed;
       }
-      if (wasSnagged && !tugging && physics.head.linvel().y>1.05) {
+      if (wasSnagged && !tugging && physics.head.linvel().y>1.05*impactScale) {
         reboundUntil = elapsed+.38;
         wasSnagged = false;
       }
@@ -349,7 +349,7 @@ async function start() {
     if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
     const activeRound = stage!=='aim';
     physics.step(anchor,length,angle,holding,activeRound,stage==='lift' || stage==='recover',grip);
-    if (physics.state.material) audio.impact(physics.state.material,physics.state.impact);
+    if (physics.state.material) audio.impact(physics.state.material,physics.state.impact/impactScale);
     if ((stage==='lift' || stage==='carry') && !unhooking) trackGrip();
     if (stage==='carry') {
       const message = clock<slipUntil ? slipMessage : messages.carry;
@@ -445,7 +445,7 @@ async function start() {
     camera.position.copy(cameraOffset).multiplyScalar(framing).add(target);
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
-    audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/clawScale);
+    audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/(clawScale*loadScale));
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     updateShadows(prizeMeshes);

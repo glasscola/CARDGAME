@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure,gravity,loadScale,impactScale} from '../content/machines/bridge-box.js';
 import {plush,plushProfile} from '../content/prizes/plush/catalog.js';
 import {createSoftPart} from '../content/prizes/plush/stuffing.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
@@ -10,8 +10,6 @@ export const HOME_LENGTH = .20*clawScale;
 export const ATTACH_Y = .185*clawScale;
 export const MAX_LENGTH = 2.98*clawScale;
 const forceScale = clawScale*clawScale;
-// Match gravity to the cabinet scale, with a small increase for the desired drop feel.
-const gravity = 9.81*clawScale*1.08;
 const plushAirDamping = .18;
 const clothSettleTime = .75;
 const clothMotionSpeed = .10*clawScale;
@@ -166,7 +164,7 @@ export async function createPhysics() {
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),tilt));
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(x*scale,m.trayHeight*scale+.23*size+lift,z*scale).setRotation(rotation)
-        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(.60));
+        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(.85));
       const flex = [], colliders = [];
       const pieces = plushProfile(kind);
       for (const [index,piece] of pieces.entries()) {
@@ -179,7 +177,7 @@ export async function createPhysics() {
           const shape = R.ColliderDesc.roundCuboid(half.x-radius,half.y-radius,half.z-radius,radius)
             .setTranslation(center.x,center.y,center.z).setRotation(rotation).setMass(mass*fraction)
             .setFriction(plush[kind].friction*(ear ? .88 : 1))
-            .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(.65);
+            .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(.65*impactScale);
           const collider = world.createCollider(shape,body);
           colliders.push(collider);
           return collider;
@@ -214,10 +212,10 @@ export async function createPhysics() {
       const separation = anchorVelocity.sub(head.velocityAtPoint(ropePoint)).dot(ropeDirection);
       // The winch and cable yield under load. Their extension releases through
       // the suspended bodies' momentum as soon as a snag lets go.
-      const stiffness = lifting ? 470 : 1900;
+      const stiffness = (lifting ? 470 : 1900)*loadScale;
       const docking = lifting && length<HOME_LENGTH+.28;
-      const damping = docking ? 17 : lifting ? 7.5 : 29;
-      state.tension = Math.max(0,Math.min((lifting ? 62 : 48)*clawScale,extension*stiffness+separation*damping));
+      const damping = (docking ? 17 : lifting ? 7.5 : 29)*impactScale;
+      state.tension = Math.max(0,Math.min((lifting ? 62 : 48)*clawScale*loadScale,extension*stiffness+separation*damping));
       head.applyImpulseAtPoint(ropeDirection.multiplyScalar(state.tension*STEP),ropePoint,true);
     }
     inverseHead.copy(bodyRotation).invert();
@@ -225,11 +223,12 @@ export async function createPhysics() {
       jointRotation.copy(finger.body.rotation()).premultiply(inverseHead);
       const extension = closedFraction(jawAngle(jointRotation,finger.axis));
       // The return spring stretches as the collar closes. Its opening torque acts on both sides of the hinge.
-      const returnTorque = (.045+.22*extension)*forceScale;
+      const returnTorque = (.045+.22*extension)*forceScale*impactScale;
       springImpulse.copy(finger.axis).applyQuaternion(bodyRotation).multiplyScalar(returnTorque*STEP);
       finger.body.applyTorqueImpulse(springImpulse,true);
       head.applyTorqueImpulse(springImpulse.negate(),true);
-      finger.joint.configureMotorPosition(angle,(holding ? gripStrength : 2.4)*forceScale,(holding ? .22 : .17)*forceScale);
+      finger.joint.configureMotorPosition(angle,(holding ? gripStrength*loadScale : 2.4*impactScale)*forceScale,
+        (holding ? .22 : .17)*forceScale*impactScale);
     }
     for (const item of prizes) {
       if (!item.active) continue;
@@ -311,7 +310,7 @@ export async function createPhysics() {
               if (material==='ceiling' || material==='glass' || material==='acrylic') {
                 noteImpact(material==='ceiling' ? 'metal' : material,impulse);
               }
-              if (finger && prize && impulse>.0009) {
+              if (finger && prize && impulse>.0009*loadScale) {
                 if (!(prize.gripMask & footBit)) {
                   prize.gripMask |= footBit;
                   prize.gripCount++;
@@ -336,7 +335,7 @@ export async function createPhysics() {
       finger.support = 0;
       for (const collider of finger.colliders) touching = realContact(collider,finger,1<<index) || touching;
       if (touching) state.contactCount++;
-      if (finger.support>STEP*.8) state.bearingCount++;
+      if (finger.support>STEP*.8*loadScale) state.bearingCount++;
     });
     state.touching = housingContact || state.contactCount>0;
   }
@@ -379,7 +378,7 @@ export async function createPhysics() {
       const first=flipped ? b : a, second=flipped ? a : b;
       const attenuation=first && second ? .89 : machineContact ? 1 : .61;
       for (let i=0;i<manifold.numContacts();i++) {
-        const impulse=manifold.contactImpulse(i)*attenuation;
+        const impulse=manifold.contactImpulse(i)*attenuation/impactScale;
         if (impulse<.65*STEP || manifold.contactDist(i)>.006) continue;
         if (first) {
           first.prize.clothTime=clothSettleTime;
