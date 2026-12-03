@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {block,metal} from '../../src/models.js';
+import {railLength} from '../machines/bridge-box.js';
 import {flexibleTube} from './flexible-tube.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from './three-finger-profile.js';
 
@@ -35,7 +36,7 @@ export function makeClaw(scene,scale=1) {
   const hoist = flexibleTube(scene,metal,.009*scale,20,8);
   const powerCable = flexibleTube(scene,insulation,.0105*scale,144,8);
   const railCable = Array.from({length:16},()=>tube(scene,.017*scale,1,[0,0,0],rubber,9));
-  for (const z of [-.125,.125]) tube(rail,.027,3.73,[0,.035,z],chrome).rotation.z=Math.PI/2;
+  for (const z of [-.125,.125]) tube(rail,.027,railLength,[0,.035,z],chrome).rotation.z=Math.PI/2;
   for (const x of [-1.83,1.83]) {
     block(rail,[.13,.145,.39],[x,.018,0],metal,.018);
     for (const z of [-.125,.125]) tube(rail,.051,.045,[x,.035,z],black).rotation.z=Math.PI/2;
