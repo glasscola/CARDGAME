@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure,gravity,loadScale,impactScale} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure,gravity,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {plush,plushProfile,plushPose,plushBounds} from '../content/prizes/plush/catalog.js';
 import {createSoftPart} from '../content/prizes/plush/stuffing.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
@@ -16,6 +16,7 @@ const plushSpinDamping = .35;
 const clothSettleTime = .75;
 const clothMotionSpeed = .10*clawScale;
 const quietBeforeSleep = .42;
+const landingSpeed = .45/metersPerUnit;
 const up = new Vector3(0,1,0);
 
 export async function createPhysics() {
@@ -190,7 +191,7 @@ export async function createPhysics() {
         for (const shape of part.shapes) flexibleColliders.set(shape.collider.handle,{part,shape});
       }
       const prize = {kind,variant,body,size,layer,flex,colliders,active:true,
-        gripMask:0,gripCount:0,slipSpeed:0,moving:false,clothTime:0,quietTime:0,velocity:new Vector3(),apparentGravity:new Vector3()};
+        gripMask:0,gripCount:0,slipSpeed:0,moving:false,clothTime:0,quietTime:0,impactSpeed:0,velocity:new Vector3(),apparentGravity:new Vector3()};
       for (const part of flex) for (const shape of part.shapes) flexibleColliders.get(shape.collider.handle).prize=prize;
       prizes.push(prize);
       prizeByBody.set(body.handle,prize);
@@ -261,6 +262,11 @@ export async function createPhysics() {
     contactEvents.drainContactForceEvents(measureClothContact);
     for (const item of prizes) {
       if (!item.active) continue;
+      // A fall that stops sharply is a landing: report the speed so the stuffing can squash.
+      const falling = -item.velocity.y;
+      if (falling>landingSpeed && item.body.linvel().y-item.velocity.y>falling*.45) {
+        item.impactSpeed = Math.max(item.impactSpeed,falling);
+      }
       if (item.quietTime>=quietBeforeSleep && !item.gripCount && !item.body.isSleeping()) {
         item.quietTime=0;
         if (hasStableSupport(item)) item.body.sleep();

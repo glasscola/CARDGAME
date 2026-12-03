@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {plush,plushProfile} from './catalog.js';
+import {plush,plushProfile,headGrowth} from './catalog.js';
 import {detailFabric,detailPointedEar,embroiderPad} from './fabric-details.js';
 import {createDeformableSurface} from './deformable-surface.js';
 import {detailsFor} from './trims.js';
@@ -64,7 +64,10 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     pileMaterial = cloth(0xffffff,.054).clone();
     pileMaterial.vertexColors=true;
   }
-  const pieces = plushProfile(kind);
+  // Trims are placed against the drawn proportions; head parts are then enlarged as a unit.
+  const pieces = plushProfile(kind,{base:true});
+  const grownPieces = plushProfile(kind);
+  const growth = headGrowth(kind);
   const wearsBow = !design.decoration || ['panda','lamb','hamster','puppy','moon','aurora'].includes(design.decoration);
   const flexible = new Map();
   const surfaceUpdates = new Map();
@@ -75,6 +78,10 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     part.quaternion.setFromAxisAngle(zAxis,pieces[index].roll ?? 0);
     group.add(part);
     for (const mesh of meshes) part.attach(mesh);
+    if (growth.indices.has(index) && growth.scale!==1) {
+      part.position.set(...grownPieces[index].at);
+      part.scale.setScalar(growth.scale);
+    }
     if (compact) {
       compactFabric(part,pileMaterial,showPile);
       if (index<=1) part.children[0].castShadow=true;
@@ -166,12 +173,13 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     const pad = oval(group,bird ? cloth(0xf2c17a,.024) : bib,[pieces[side<0 ? 3 : 6].at[0],-.365,bird ? .201 : .176],[.081,bird ? .062 : .091,.024],side*.16);
     embroiderPad(pad,colors.ribbon,kind);
     attachments[side<0 ? 3 : 6].push(pad);
-    if (wearsBow) oval(group,bow,[side*.065,.015,.151],[.083,.034,.025],side*.35);
+    // The collar bow sits on the body so it stays put when the head is enlarged.
+    if (wearsBow) attachments[0].push(oval(group,bow,[side*.065,.015,.151],[.083,.034,.025],side*.35));
     if (kind==='kitten') {
       for (const mark of [-1,1]) oval(group,thread,[side*.151,.188+mark*.015,.152],[.042,.0035,.005],side*mark*.13);
     }
   }
-  if (wearsBow) oval(group,bow,[0,.013,.176],[.029,.031,.023]);
+  if (wearsBow) attachments[0].push(oval(group,bow,[0,.013,.176],[.029,.031,.023]));
   if (design.muzzle) oval(group,bib,[0,.181,.161],[.111,.072,.061]);
   const beaked=['penguin','captain','duck','owl'].includes(design.decoration);
   if (!beaked && design.decoration!=='koala') oval(group,thread,[0,.213,design.muzzle ? .220 : .198],[.035,.021,.013]);
