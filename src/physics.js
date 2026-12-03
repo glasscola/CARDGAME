@@ -282,7 +282,9 @@ export async function createPhysics() {
               const away = flipped ? impulse : -impulse;
               contactDirection.set(normal.x,0,normal.z).multiplyScalar(away);
               state.escape.add(contactDirection);
-              noteImpact(material==='ceiling' ? 'metal' : material ?? 'cloth',impulse);
+              if (material==='ceiling' || material==='glass' || material==='acrylic') {
+                noteImpact(material==='ceiling' ? 'metal' : material,impulse);
+              }
               if (finger && prize && impulse>.0009) {
                 if (!(prize.gripMask & footBit)) {
                   prize.gripMask |= footBit;
@@ -333,7 +335,6 @@ export async function createPhysics() {
           const impulse = manifold.contactImpulse(i);
           const contact = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
           part.sample(shape,impulse*(stacked ? .76 : .34),contact,normal,STEP);
-          noteImpact(materials.get(other.handle) ?? 'cloth',impulse*.58);
         }
       });
     });
