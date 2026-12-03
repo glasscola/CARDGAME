@@ -6,12 +6,7 @@
   <section class="stage" aria-label="glasscola 인형뽑기 기계">
     <div id="viewport"></div>
     <nav class="views" aria-label="보는 위치">
-      <button class="turn turn-left" type="button" data-turn="-1" aria-label="왼쪽으로 돌아가 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <button class="turn turn-right" type="button" data-turn="1" aria-label="오른쪽으로 돌아가 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-      <div class="lenses">
-        <button type="button" data-view="3" aria-pressed="false" aria-label="위에서 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
-        <button type="button" data-view="4" aria-pressed="false" aria-label="집게 카메라로 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/></svg></button>
-      </div>
+      <button type="button" data-view="0" aria-pressed="true">정면</button><button type="button" data-view="1" aria-pressed="false">왼쪽</button><button type="button" data-view="2" aria-pressed="false">오른쪽</button><button type="button" data-view="3" aria-pressed="false">위</button><button type="button" data-view="4" aria-pressed="false">크레인</button>
     </nav>
     <div class="service">
       <button id="album-button" type="button" aria-haspopup="dialog" aria-label="내 인형 도감"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></button>
