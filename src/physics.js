@@ -10,11 +10,15 @@ export const HOME_LENGTH = .20*clawScale;
 export const ATTACH_Y = .185*clawScale;
 export const MAX_LENGTH = 2.98*clawScale;
 const forceScale = clawScale*clawScale;
+// Preserve the fall time over equivalent distances when the whole cabinet scales up.
+const gravity = 9.81*clawScale;
+const plushAirDamping = .18;
+const plushContactDamping = .46;
 const up = new Vector3(0,1,0);
 
 export async function createPhysics() {
   await R.init();
-  const world = new R.World({x:0,y:-9.81,z:0});
+  const world = new R.World({x:0,y:-gravity,z:0});
   world.timestep = STEP;
   world.numSolverIterations = 12;
   world.maxCcdSubsteps = 10;
@@ -162,7 +166,7 @@ export async function createPhysics() {
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),tilt));
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(x*scale,m.trayHeight*scale+.23*size+lift,z*scale).setRotation(rotation)
-        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.45).setAngularDamping(.60));
+        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(.60));
       const flex = [], colliders = [];
       const pieces = plushProfile(kind);
       for (const [index,piece] of pieces.entries()) {
@@ -188,7 +192,7 @@ export async function createPhysics() {
           for (const shape of part.shapes) flexibleColliders.set(shape.collider.handle,{part,shape});
         }
       }
-      const prize = {kind,variant,body,size,layer,flex,colliders,active:true,gripMask:0,gripCount:0,slipSpeed:0};
+      const prize = {kind,variant,body,size,layer,flex,colliders,active:true,airborne:true,gripMask:0,gripCount:0,slipSpeed:0};
       prizes.push(prize);
       prizeByBody.set(body.handle,prize);
     }
@@ -245,6 +249,10 @@ export async function createPhysics() {
       const speed = moving && measureContact ? item.body.linvel() : null;
       const movingPile = speed && (Math.abs(speed.x)+Math.abs(speed.y)+Math.abs(speed.z))>.075;
       const airborne = item.body.translation().y>m.trayHeight*scale+.68*clawScale;
+      if (item.airborne!==airborne) {
+        item.airborne=airborne;
+        item.body.setLinearDamping(airborne ? plushAirDamping : plushContactDamping);
+      }
       const rotation = airborne ? item.body.rotation() : null;
       for (const part of item.flex) {
         if (measureContact && (item.gripCount>0 || (movingPile && !airborne))) {
