@@ -5,6 +5,7 @@ import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,
 
 const black = new T.MeshStandardMaterial({color:0x16191c,metalness:.47,roughness:.32});
 const chrome = new T.MeshStandardMaterial({color:0xc9d0d2,metalness:1,roughness:.16});
+const bladeSteel = new T.MeshStandardMaterial({color:0x77868e,metalness:.94,roughness:.21});
 const zinc = new T.MeshStandardMaterial({color:0xb69242,metalness:.83,roughness:.24});
 const cobalt = new T.MeshStandardMaterial({color:0x19537d,metalness:.79,roughness:.31});
 const springSteel = new T.MeshStandardMaterial({color:0x889399,metalness:.87,roughness:.27,envMapIntensity:1.35});
@@ -78,7 +79,8 @@ export function makeClaw(scene,scale=1) {
   const fingers = definitions.map(({points,axis}) => {
     const root = new T.Group();
     const curve = bladeCurve(points);
-    const finger = new T.Mesh(new T.TubeGeometry(curve,BLADE_SEGMENTS,profile.bladeRadius,10,false),chrome);
+    const finger = new T.Mesh(new T.TubeGeometry(curve,BLADE_SEGMENTS,profile.bladeRadius,10,false),bladeSteel);
+    finger.castShadow=true;
     root.add(finger);
     const bolt = tube(root,.045,.085,[0,0,0],zinc,16);
     bolt.quaternion.setFromUnitVectors(up,new T.Vector3().copy(axis));

@@ -7,11 +7,12 @@ const turn = Math.PI/2;
 
 export function createRecovery(bounds, homeLength, maxLength, scale=1) {
   const from = new Vector3(), goal = new Vector3(), direction = new Vector3();
-  let storedLength = homeLength, attempt = 0;
+  let storedLength = homeLength, attempt = 0, roofContact = false;
 
-  function begin(anchor,length,contact) {
+  function begin(anchor,length,contact,roofLoad=0) {
     from.copy(anchor);
     storedLength = length;
+    roofContact = roofLoad>0;
     const nearWall = Math.abs(anchor.x)>bounds.x-.34*scale || Math.abs(anchor.z)>bounds.z-.34*scale;
     if (nearWall) direction.set(-anchor.x,0,-anchor.z).normalize();
     else if (contact.lengthSq()>.000009) direction.copy(contact).normalize();
@@ -25,9 +26,12 @@ export function createRecovery(bounds, homeLength, maxLength, scale=1) {
 
   function step(anchor,length,elapsed,distance,dt) {
     if (elapsed<pullTime) {
-      const t=clamp((elapsed-settleTime)/(pullTime-settleTime),0,1);
+      // Let the housing drop clear of the roof before translating the trolley.
+      const wait = roofContact ? .42 : settleTime;
+      const t=clamp((elapsed-wait)/(pullTime-wait),0,1);
       anchor.copy(from).lerp(goal,t*t*(3-2*t));
-      const loosened = Math.min(maxLength+.12*scale,storedLength+.16*scale,Math.max(length,distance+.053*scale));
+      const clearance = roofContact ? .21 : .053;
+      const loosened = Math.min(maxLength+.12*scale,storedLength+(roofContact ? .28 : .16)*scale,Math.max(length,distance+clearance*scale));
       return lerp(length,loosened,1-Math.exp(-18*dt));
     }
     const speed = scale*lerp(.48,1.57,clamp((elapsed-pullTime)/.26,0,1));
@@ -35,5 +39,5 @@ export function createRecovery(bounds, homeLength, maxLength, scale=1) {
     return Math.max(tensionLimit,length-speed*dt);
   }
 
-  return {begin,step,reset(){attempt=0;}};
+  return {begin,step,get attempts(){return attempt;},reset(){attempt=0;}};
 }

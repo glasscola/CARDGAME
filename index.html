@@ -3,7 +3,7 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#e9f2f8"><title>크레인 스테이션</title></head>
 <body>
 <main class="arcade">
-  <header><div class="brand"><strong>CRANE STATION</strong><span id="prize-stock">봉제 인형</span></div><button id="reset" disabled>배치 초기화</button></header>
+  <header><div class="brand"><strong>CRANE STATION</strong><span id="prize-stock">봉제 인형</span></div><div class="header-actions"><button id="album-button" aria-haspopup="dialog">내 도감</button><button id="reset" disabled>배치 초기화</button></div></header>
   <section class="stage" aria-label="3D 크레인 기계">
     <div id="viewport"></div>
     <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면</button><button data-view="1" aria-pressed="false">왼쪽</button><button data-view="2" aria-pressed="false">오른쪽</button><button data-view="3" aria-pressed="false">위</button></nav>
@@ -22,6 +22,18 @@
     <button id="sound" class="sound" type="button" aria-label="소리 끄기" aria-pressed="true">소리</button>
   </section>
 </main>
+<dialog id="album" aria-labelledby="album-title">
+  <div class="album-heading"><h2 id="album-title">내 인형 도감</h2><form method="dialog"><button autofocus>닫기</button></form></div>
+  <p id="album-progress" aria-live="polite"></p>
+  <nav class="album-filters" aria-label="도감 필터">
+    <button data-filter="all" aria-pressed="true">전체</button>
+    <button data-filter="owned" aria-pressed="false">뽑은 인형</button>
+    <button data-filter="special" aria-pressed="false">스페셜</button>
+  </nav>
+  <p id="album-note">이 브라우저에서 뽑은 인형을 기록해요.</p>
+  <ul id="album-list"></ul>
+  <p id="album-empty" hidden>아직 뽑은 인형이 없어요. 첫 인형을 뽑으면 여기에 남아요.</p>
+</dialog>
 <dialog id="prize-reveal" aria-labelledby="prize-title">
   <h2 id="prize-title"></h2>
   <img id="prize-image" width="860" height="860" alt="">

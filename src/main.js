@@ -2,6 +2,7 @@ import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {createRecovery} from './claw-recovery.js';
+import {createAlbum} from './album.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
@@ -21,6 +22,7 @@ const score = document.querySelector('#score');
 const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',recover:'집게의 걸림을 푸는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
 const slipMessage = '인형이 집게에서 미끄러지고 있어요';
 const audio = createMachineAudio(document.querySelector('#sound'));
+const album = createAlbum();
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const stock = document.querySelector('#prize-stock');
@@ -66,11 +68,14 @@ async function start() {
   }
   const pmrem = new T.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(environment,.035).texture;
+  scene.environmentIntensity = .58;
   environment.dispose();
   pmrem.dispose();
   const prizeReveal = createPrizeReveal(createPortraitRenderer(renderer,scene.environment));
   const camera = new T.PerspectiveCamera(38,1,.05,45);
   const target = new T.Vector3(0,1.59*scale,0);
+  const focus = target.clone();
+  let portrait = false;
   const viewOffsets = m.views.map(view => new T.Vector3(...view).multiplyScalar(scale));
   const cameraOffset = viewOffsets[0].clone();
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -78,7 +83,8 @@ async function start() {
     const {clientWidth:w,clientHeight:h} = viewport;
     if (!w || !h) return;
     camera.aspect = w/h;
-    camera.fov = camera.aspect < 1 ? 50 : 38;
+    portrait = camera.aspect < .91 && w <= 700;
+    camera.fov = portrait ? 43 : camera.aspect < 1 ? 50 : 38;
     camera.updateProjectionMatrix();
     renderer.setSize(w,h,false);
   }).observe(viewport);
@@ -113,6 +119,7 @@ async function start() {
   let total = 0, previousScore = 0;
   let available = 0, started = false;
   let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
+  let tensionLimitedAim = false;
   const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH,clawScale);
 
   const controls = connectInput({drop:begin,reset,changeView(index) {
@@ -131,7 +138,7 @@ async function start() {
       unhooking = wasSnagged = false;
       snagTime = stalledFor = releaseStarted = reboundUntil = 0;
     }
-    if (name==='recover') recovery.begin(anchor,length,physics.state.escape);
+    if (name==='recover') recovery.begin(anchor,length,physics.state.escape,physics.state.roofLoad);
     if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/(1.65*clawScale));
     if (name==='aim') renderer.shadowMap.needsUpdate = true;
     status.textContent = messages[name];
@@ -141,6 +148,7 @@ async function start() {
 
   function begin() {
     if (dropButton.disabled) return;
+    tensionLimitedAim = false;
     started = true;
     audio.unlock();
     audio.click();
@@ -182,6 +190,7 @@ async function start() {
     anchor.set(0,railHeight,0);
     velocity.set(0,0,0);
     inputView = null;
+    tensionLimitedAim = false;
     length = previousLength = HOME_LENGTH;
     for (let i=0;i<66;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.addPrizes(floor.filter(prize=>prize.batch===1));
@@ -226,6 +235,12 @@ async function start() {
     }
     velocity.lerp(desired,1-Math.exp(-(right || down ? 12 : 19)*STEP));
     moveAnchor();
+    if (tensionLimitedAim) {
+      // Keep the fingers open and take in line only as the obstruction gives way.
+      const safeLength = clamp(physics.state.distance-.010*clawScale,HOME_LENGTH,MAX_LENGTH);
+      length = Math.max(safeLength,length-.75*clawScale*STEP);
+      if (length <= HOME_LENGTH && physics.state.distance < HOME_LENGTH+.05*clawScale) tensionLimitedAim=false;
+    }
   }
 
   function updateWinch() {
@@ -282,7 +297,15 @@ async function start() {
     } else if (stage === 'recover') {
       length = recovery.step(anchor,length,elapsed,physics.state.distance,STEP);
       if (elapsed>.83 && length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14*clawScale) setStage('settle');
-      else if (elapsed>3.35) setStage('recover');
+      else if (elapsed>3.35) {
+        if (recovery.attempts < 2) setStage('recover');
+        else {
+          length = clamp(physics.state.distance+.04*clawScale,HOME_LENGTH,MAX_LENGTH);
+          tensionLimitedAim = true;
+          setStage('aim');
+          status.textContent = '줄을 느슨하게 풀었어요. 스틱으로 옆으로 이동하세요';
+        }
+      }
     } else if (stage === 'carry') {
       const u = clamp(elapsed/carryDuration,0,1);
       anchor.copy(from).lerp(carryTarget,ease(u));
@@ -336,6 +359,7 @@ async function start() {
           return;
         }
         item.delivery = {started:clock,received:0};
+        album.record(item.kind,item.variant);
         prizeReveal.add(item.kind,item.variant);
         score.textContent = String(++total);
       }
@@ -378,7 +402,7 @@ async function start() {
   }
 
   function draw(alpha,dt) {
-    if ((stage!=='aim' || physics.prizes.some(prize=>prize.delivery && prize.active)) &&
+    if ((stage!=='aim' || tensionLimitedAim || velocity.lengthSq()>.0001 || physics.prizes.some(prize=>prize.delivery && prize.active)) &&
         ++shadowFrames>=(resolution<1 ? 3 : 2)) {
       renderer.shadowMap.needsUpdate = true;
       shadowFrames = 0;
@@ -394,13 +418,18 @@ async function start() {
       interpolate(sample,item.body,alpha);
       for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
-    if (stage==='aim' && !physics.prizes.some(item=>item.active && item.delivery && !item.delivery.received)) prizeReveal.showNext();
+    if (stage==='aim' && !album.open && !physics.prizes.some(item=>item.active && item.delivery && !item.delivery.received)) prizeReveal.showNext();
     displayAttachment.set(0,ATTACH_Y,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
     claw.updateLinkage();
     peekOffset.copy(viewOffsets[view]).applyAxisAngle(vertical,view===0 ? lookAngle : 0);
     cameraOffset.lerp(peekOffset,reduceMotion.matches ? 1 : 1-Math.exp(-14*dt));
-    camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.90/camera.aspect)).add(target);
+    // Portrait frames a playable section of the pile. Follow the quiet trolley,
+    // not the swinging head, so the first contact stays readable after dropping.
+    focus.set(portrait ? displayAnchor.x*.80 : 0,(portrait ? 1.49 : 1.59)*scale,portrait ? displayAnchor.z*.80 : 0);
+    target.lerp(focus,reduceMotion.matches ? 1 : 1-Math.exp(-9*dt));
+    const framing = portrait ? Math.max(.93,.52/camera.aspect) : Math.max(1,.90/camera.aspect);
+    camera.position.copy(cameraOffset).multiplyScalar(framing).add(target);
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
     audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/clawScale);
