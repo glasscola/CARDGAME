@@ -4,6 +4,7 @@ import './style.css';
 import {createRecovery} from './claw-recovery.js';
 import {createAlbum} from './album.js';
 import {connectOrientation} from './orientation.js';
+import {connectPanel} from './panel.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
@@ -13,7 +14,8 @@ import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layou
 import {makeClaw} from '../content/claws/three-finger.js';
 import {plush} from '../content/prizes/plush/catalog.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
-import {makeCabinet} from './models.js';
+import {makeCabinet,animateCabinet} from './models.js';
+import {animateRoom} from './room.js';
 import {connectInput} from './input.js';
 import {createPhysics,STEP,HOME_LENGTH,MAX_LENGTH,ATTACH_Y} from './physics.js';
 
@@ -28,8 +30,8 @@ const album = createAlbum();
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const roundTime = 30;
-const stock = document.querySelector('#prize-stock');
 connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
+connectPanel();
 
 async function start() {
   const viewport = document.querySelector('#viewport');
@@ -76,8 +78,8 @@ async function start() {
   environment.dispose();
   pmrem.dispose();
   const prizeReveal = createPrizeReveal(createPortraitRenderer(renderer,scene.environment));
-  const camera = new T.PerspectiveCamera(38,1,.05,45);
-  const target = new T.Vector3(0,1.59*scale,0);
+  const camera = new T.PerspectiveCamera(38,1,.05,70);
+  const target = new T.Vector3(0,1.8*scale,0);
   const focus = target.clone();
   let portrait = false, baseFov = 38;
   // A wide lens bolted under the claw housing, looking straight down with the machine's back at the top.
@@ -130,7 +132,7 @@ async function start() {
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
   let length = HOME_LENGTH, previousLength = length, startingLength = length, blockedFor = 0, unhooking = false;
   let total = 0, previousScore = 0;
-  let available = 0, started = false;
+  let started = false;
   let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
   let tensionLimitedAim = false;
   const trolleySpeed = 1.36*clawScale, trolleyBrake = 30*clawScale, motorResponse = 30;
@@ -138,12 +140,25 @@ async function start() {
   const timer = document.querySelector('#timer');
   const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH,clawScale);
 
-  const controls = connectInput({drop:begin,reset,changeView(index) {
+  // Walking around the machine: left side, front, right side. The top and claw
+  // lenses toggle, and either arrow steps back out of them to the front.
+  const walk = [1,0,2];
+  function showView(index) {
     view = index;
     for (const button of document.querySelectorAll('[data-view]')) {
       button.setAttribute('aria-pressed',String(Number(button.dataset.view)===index));
     }
-  }});
+    const at = walk.indexOf(view);
+    for (const button of document.querySelectorAll('[data-turn]')) {
+      button.disabled = at>=0 && walk[at+Number(button.dataset.turn)]===undefined;
+    }
+  }
+  const controls = connectInput({drop:begin,reset,
+    changeView:index => showView(index===view ? 0 : index),
+    turnView(direction) {
+      const at = walk.indexOf(view);
+      showView(at<0 ? 0 : walk[clamp(at+direction,0,walk.length-1)]);
+    }});
 
   function setStage(name) {
     stage = name;
@@ -237,8 +252,6 @@ async function start() {
       prizeSnapshots.push(Object.assign(snapshot(mesh),{squash:0,squashRate:0,footing:0}));
       for (const part of flex) deformableParts.push({prize,part,update:mesh.userData.updateSurface});
     }
-    available=prizeMeshes.length;
-    stock.textContent='인형 '+available+'개';
     cache();
     setStage('aim');
   }
@@ -407,7 +420,6 @@ async function start() {
       if (!item.active) return;
       settleStuffing(prizeSnapshots[index],item);
       if (!item.delivery && clearedOpening(item)) {
-        stock.textContent='인형 '+(--available)+'개';
         if (!started) {
           prizeMeshes[index].visible=false;
           physics.discardPrize(item);
@@ -522,9 +534,10 @@ async function start() {
     cameraOffset.lerp(peekOffset,reduceMotion.matches ? 1 : 1-Math.exp(-14*dt));
     // Portrait frames a playable section of the pile. Follow the quiet trolley,
     // not the swinging head, so the first contact stays readable after dropping.
-    focus.set(portrait ? displayAnchor.x*.80 : 0,(portrait ? 1.49 : 1.59)*scale,portrait ? displayAnchor.z*.80 : 0);
+    // The frame also takes in the topper sign above the machine.
+    focus.set(portrait ? displayAnchor.x*.80 : 0,(portrait ? 1.9 : 1.8)*scale,portrait ? displayAnchor.z*.80 : 0);
     target.lerp(focus,reduceMotion.matches ? 1 : 1-Math.exp(-9*dt));
-    const framing = portrait ? Math.max(.93,.52/camera.aspect) : Math.max(1,.90/camera.aspect);
+    const framing = portrait ? Math.max(.93,.52/camera.aspect) : Math.max(1.1,.99/camera.aspect);
     camera.position.copy(cameraOffset).multiplyScalar(framing).add(target);
     camera.lookAt(target);
     const fov = view===craneView ? craneFov : baseFov;
@@ -537,11 +550,15 @@ async function start() {
     audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/(clawScale*loadScale));
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
+    const seconds = performance.now()/1000;
+    animateCabinet(seconds,reduceMotion.matches);
+    animateRoom(reduceMotion.matches ? 0 : seconds);
     updateShadows(prizeMeshes);
     renderer.render(scene,camera);
   }
 
   reset();
+  showView(0);
   resetButton.disabled = false;
   let last = performance.now(), accumulator = 0;
   renderer.setAnimationLoop(now => {

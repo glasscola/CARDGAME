@@ -1,6 +1,6 @@
 import {makeJoystick} from './joystick-model.js';
 
-export function connectInput({drop, reset, changeView}) {
+export function connectInput({drop, reset, changeView, turnView}) {
   const stick = document.querySelector('#joystick');
   const lever = stick.querySelector('.stick-lever');
   const pose = makeJoystick(stick);
@@ -56,10 +56,14 @@ export function connectInput({drop, reset, changeView}) {
     release();
     drop();
   });
-  document.querySelector('#reset').addEventListener('click', () => {
+  document.querySelector('#reset').addEventListener('click', event => {
     release();
+    event.currentTarget.closest('details')?.removeAttribute('open');
     reset();
   });
+  for (const button of document.querySelectorAll('[data-turn]')) {
+    button.addEventListener('click', () => turnView(Number(button.dataset.turn)));
+  }
   for (const button of document.querySelectorAll('[data-view]')) {
     button.addEventListener('click', () => changeView(Number(button.dataset.view)));
   }
