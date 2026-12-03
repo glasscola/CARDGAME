@@ -28,6 +28,12 @@ export const machine = {
 };
 
 export const railHeight = machine.railHeight * cabinetScale;
+export const returnRamp = {
+  center:[machine.chute.x,.225,.775],
+  size:[1.12,.045,1.48],
+  slope:.237,
+  opening:{center:machine.chute.x,width:1.14,bottom:.081,top:.542,front:1.42},
+};
 export const chute = {
   x: machine.chute.x * cabinetScale,
   z: machine.chute.z * cabinetScale,

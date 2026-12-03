@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m,cabinetScale,trayPanels,chuteGuards} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale,trayPanels,chuteGuards,returnRamp} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
 const enamel = new T.MeshStandardMaterial({color:0xf5fbff,metalness:.08,roughness:.34});
@@ -99,7 +99,12 @@ export function makeCabinet(scene) {
   const cabinet = new T.Group();
   cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
-  for (const z of [-1.37,1.37]) block(cabinet,[4.04,.44,.13],[0,.29,z],enamel,.04);
+  block(cabinet,[4.04,.44,.13],[0,.29,-1.37],enamel,.04);
+  const opening = returnRamp.opening;
+  const leftEdge = opening.center-opening.width/2, rightEdge = opening.center+opening.width/2;
+  for (const [left,right] of [[-2.02,leftEdge],[rightEdge,2.02]]) {
+    block(cabinet,[right-left,.44,.13],[(left+right)/2,.29,1.37],enamel,.021);
+  }
   for (const x of [-1.94,1.94]) block(cabinet,[.16,.44,2.62],[x,.29,0],enamel,.04);
   block(cabinet,[.052,.37,1.20],[m.chute.edgeX,.29,.65],rubber,.007);
   block(cabinet,[1.10,.37,.052],[-1.31,.29,m.chute.edgeZ],rubber,.007);
@@ -114,9 +119,15 @@ export function makeCabinet(scene) {
   sign(cabinet,'CRANE STATION',[2.76,.17],[0,3.235,1.418],true);
   block(cabinet,[3.76,.035,.06],[0,3.063,1.25],lamp,.008);
   block(cabinet,[3.76,.035,.06],[0,3.063,-1.25],lamp,.008);
-  block(cabinet,[1.15,.27,.085],[-1.3,.29,1.433],rubber,.035);
-  block(cabinet,[.98,.168,.045],[-1.3,.30,1.481],graphite,.016);
-  sign(cabinet,'PRIZE OUT',[.78,.103],[-1.3,.30,1.507]);
+  const flap = new T.Group();
+  flap.position.set(opening.center,opening.top,opening.front);
+  cabinet.add(flap);
+  const flapGlass = new T.MeshPhysicalMaterial({color:0x7f9bb0,transparent:true,opacity:.48,roughness:.25,clearcoat:.75,depthWrite:false});
+  block(flap,[opening.width-.044,opening.top-opening.bottom-.019,.027],[0,-.225,0],flapGlass,.011);
+  block(flap,[opening.width-.08,.045,.035],[0,-.419,.002],graphite,.009);
+  sign(flap,'PRIZE OUT',[.54,.086],[0,-.11,.018]);
+  for (const x of [-.48,.48]) cylinder(flap,.026,.084,[x,0,0],metal,12).rotation.z=Math.PI/2;
+  block(cabinet,[opening.width+.016,.049,.077],[opening.center,opening.bottom,opening.front],metal,.009);
   block(cabinet,[.28,.22,.043],[1.62,.28,1.438],metal,.017);
   block(cabinet,[.12,.026,.022],[1.62,.32,1.47],rubber,.006);
   block(cabinet,[.73,.22,.046],[.64,.26,1.438],metal,.014);
@@ -136,7 +147,7 @@ export function makeCabinet(scene) {
     fastener(cabinet,x,3.23,1.421);
     fastener(cabinet,x,.46,1.432);
   }
-  const glass = new T.MeshPhysicalMaterial({color:0xd0edeb,metalness:.1,roughness:.095,transparent:true,opacity:.14,depthWrite:false,side:T.FrontSide,envMapIntensity:1.18});
+  const glass = new T.MeshPhysicalMaterial({color:0xd0edeb,metalness:.10,roughness:.080,transparent:true,opacity:.085,depthWrite:false,side:T.FrontSide,envMapIntensity:1.35});
   for (const x of [-1.92,1.92]) {
     const pane = new T.Mesh(new T.PlaneGeometry(2.52,2.48),glass);
     pane.position.set(x,1.81,0);
@@ -150,19 +161,30 @@ export function makeCabinet(scene) {
   back.position.set(0,1.81,-1.266);
   cabinet.add(back);
   for (const {minX,maxX,minZ,maxZ} of trayPanels) {
-    block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],tray);
+    block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],tray).receiveShadow = true;
   }
   for (const {size,position} of chuteGuards) {
     block(cabinet,size,position,acrylic,.007);
-    block(cabinet,[size[0],.012,size[2]],[position[0],position[1]+size[1]/2-.006,position[2]],trim,.004);
+    block(cabinet,[size[0],.012,size[2]],[position[0],position[1]+size[1]/2-.006,position[2]],trim,.004).castShadow = true;
   }
-  block(cabinet,[1.10,.025,1.19],[-1.31,.085,.655],rubber);
-  scene.add(new T.HemisphereLight(0xf4fbff,0xa3b8cf,1.65));
-  const key = new T.DirectionalLight(0xf8fcff,1.75);
+  block(cabinet,returnRamp.size,returnRamp.center,graphite,.007).rotation.x=returnRamp.slope;
+  for (const x of [opening.center-.57,opening.center+.57]) block(cabinet,[.052,.40,1.44],[x,.26,.77],graphite,.01);
+  scene.add(new T.HemisphereLight(0xf4fbff,0xa3b8cf,1.24));
+  const key = new T.DirectionalLight(0xf8fcff,1.18);
   key.position.set(3,7,5);
   scene.add(key);
   const interior = new T.PointLight(0xecfaff,6.6*cabinetScale**2,5*cabinetScale,2);
   interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
   scene.add(interior);
+  const cabinetLight = new T.DirectionalLight(0xe8f8ff,.82);
+  cabinetLight.position.set(.7,3.08,.38).multiplyScalar(cabinetScale);
+  cabinetLight.target.position.set(0,.63,0).multiplyScalar(cabinetScale);
+  cabinetLight.castShadow = true;
+  cabinetLight.shadow.mapSize.set(768,768);
+  Object.assign(cabinetLight.shadow.camera,{left:-3.35,right:3.35,top:2.35,bottom:-2.35,near:.25,far:6.8});
+  cabinetLight.shadow.normalBias = .025;
+  cabinetLight.shadow.bias = -.0003;
+  scene.add(cabinetLight,cabinetLight.target);
+  return flap;
 }
 

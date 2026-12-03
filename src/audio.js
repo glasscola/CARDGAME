@@ -40,7 +40,16 @@ export function createMachineAudio(button) {
 
   return {unlock,
     click:()=>pulse(240,105,.085,.065,'triangle'),
-    touch:()=>pulse(115,60,.025,.085),
+    impact(material,impulse) {
+      const gain = Math.min(.11,.013+impulse*.31);
+      switch (material) {
+        case 'glass': pulse(920,735,gain,.16,'triangle'); pulse(1960,1490,gain*.35,.085); break;
+        case 'acrylic': pulse(535,282,gain,.088,'triangle'); break;
+        case 'metal': pulse(1130,817,gain,.125,'triangle'); break;
+        case 'tray': pulse(175,82,gain,.12,'triangle'); break;
+        case 'cloth': pulse(78,44,gain*.55,.066); break;
+      }
+    },
     prize:()=>pulse(96,42,.15,.23,'triangle'),
     update(stage,speed,tension) {
       if (!enabled || context?.state!=='running') return;
