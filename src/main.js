@@ -43,6 +43,7 @@ async function start() {
     });
   }
   document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
+  dropButton.addEventListener('pointerdown',audio.unlock);
   const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
   let resolution = Math.min(devicePixelRatio,1.45), frameAverage = 16.7, tuningTime = 0, shadowFrames = 0;
   renderer.setPixelRatio(resolution);
@@ -106,12 +107,12 @@ async function start() {
   const extentUp = new T.Vector3(), pieceRotation = new T.Quaternion();
   const vertical = new T.Vector3(0,1,0);
   let carryDuration = 0, flapVelocity = 0;
-  let clock = 0, nextImpact = 0, slipUntil = 0;
+  let clock = 0, slipUntil = 0;
   let grippedPrize = null, strongestGrip = 0;
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
-  let length = HOME_LENGTH, startingLength = length, blockedFor = 0, unhooking = false;
+  let length = HOME_LENGTH, previousLength = length, startingLength = length, blockedFor = 0, unhooking = false;
   let total = 0, previousScore = 0;
   let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
   const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH);
@@ -177,7 +178,7 @@ async function start() {
     anchor.set(0,railHeight,0);
     velocity.set(0,0,0);
     inputView = null;
-    length = HOME_LENGTH;
+    length = previousLength = HOME_LENGTH;
     for (let i=0;i<84;i++) physics.step(anchor,length,clawProfile.open,false,false);
     for (const mesh of prizeMeshes) mesh.visible = true;
     cache();
@@ -295,6 +296,7 @@ async function start() {
   function step() {
     clock += STEP;
     cache();
+    previousLength = length;
     updateWinch();
     const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
     let angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
@@ -302,10 +304,7 @@ async function start() {
     if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
     const activeRound = stage!=='aim';
     physics.step(anchor,length,angle,holding,activeRound,stage==='lift' || stage==='recover',grip);
-    if (physics.state.material && physics.state.impact>.022 && clock>=nextImpact) {
-      audio.impact(physics.state.material,physics.state.impact);
-      nextImpact = clock+.085;
-    }
+    if (physics.state.material) audio.impact(physics.state.material,physics.state.impact);
     if ((stage==='lift' || stage==='carry') && !unhooking) trackGrip();
     if (stage==='carry') {
       const message = clock<slipUntil ? slipMessage : messages.carry;
@@ -323,8 +322,7 @@ async function start() {
       if (!item.delivery.received && item.body.translation().z>(returnRamp.opening.front-.24)*scale) {
         item.delivery.received = clock;
         flapVelocity = -3.3;
-        audio.impact('metal',.11);
-        audio.prize();
+        audio.delivery();
       }
       if ((item.delivery.received && clock-item.delivery.received>.75) || age>3.8) {
         if (!item.delivery.received) audio.prize();
@@ -383,7 +381,7 @@ async function start() {
     camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.90/camera.aspect)).add(target);
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
-    audio.update(stage==='recover' ? 'lift' : stage,horizontalSpeed,physics.state.tension);
+    audio.update(stage,horizontalSpeed,(length-previousLength)/STEP,physics.state.tension);
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     updateShadows(prizeMeshes);
