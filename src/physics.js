@@ -3,7 +3,7 @@ import {Vector3, Quaternion} from 'three';
 import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards,returnRamp} from '../content/machines/bridge-box.js';
 import {plush,plushProfile} from '../content/prizes/plush/catalog.js';
 import {makeFlexiblePart} from '../content/prizes/plush/compliance.js';
-import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS} from '../content/claws/three-finger-profile.js';
+import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
 
 export const STEP = 1/120;
 export const HOME_LENGTH = .20;
@@ -15,7 +15,7 @@ export async function createPhysics() {
   const world = new R.World({x:0,y:-9.81,z:0});
   world.timestep = STEP;
   world.numSolverIterations = 18;
-  world.maxCcdSubsteps = 6;
+  world.maxCcdSubsteps = 8;
   const materials = new Map();
   const fixed = (shape,x,y,z,material,friction=.55) => {
     const collider = world.createCollider(shape.setTranslation(x*scale,y*scale,z*scale).setFriction(friction));
@@ -45,6 +45,7 @@ export async function createPhysics() {
   const fingers = [];
   const flexibleColliders = new Map();
   const plushColliders = new Set();
+  const prizeByBody = new Map();
   let head;
   let anchorPrevious = new Vector3();
   const ropePoint = new Vector3();
@@ -53,14 +54,20 @@ export async function createPhysics() {
   const bodyRotation = new Quaternion();
   const delta = new Vector3();
   const segmentRotation = new Quaternion();
-  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,support:0,resistance:0,gripping:0,slipSpeed:0,impact:0,material:null,ropePoint};
+  const inverseHead = new Quaternion(), jointRotation = new Quaternion();
+  const springImpulse = new Vector3(), contactDirection = new Vector3();
+  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,bearingCount:0,support:0,resistance:0,impact:0,material:null,escape:new Vector3(),ropePoint};
 
   function createRig() {
     const height = railHeight-HOME_LENGTH-ATTACH_Y;
     head = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,height,0)
       .setCcdEnabled(true).setSoftCcdPrediction(.009).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
       .setAdditionalSolverIterations(6));
-    const housing = world.createCollider(R.ColliderDesc.capsule(.12,.103).setMass(.45).setFriction(.37),head);
+    const housing = [
+      world.createCollider(R.ColliderDesc.capsule(.102,.095).setTranslation(0,.022,0).setMass(.405).setFriction(.36),head),
+      world.createCollider(R.ColliderDesc.cylinder(.026,.112).setTranslation(0,-.04,0).setMass(.027).setFriction(.35),head),
+      world.createCollider(R.ColliderDesc.cylinder(.025,.092).setTranslation(0,-.228,0).setMass(.018).setFriction(.35),head)
+    ];
     for (const angle of profile.angles) {
       const {hinge,axis,points} = fingerProfile(angle);
       const initial = new Quaternion().setFromAxisAngle(axis,profile.open);
@@ -88,7 +95,7 @@ export async function createPhysics() {
       joint.setContactsEnabled(false);
       joint.configureMotorModel(R.MotorModel.ForceBased);
       joint.setLimits(-.78,profile.open+.08);
-      fingers.push({body,joint,colliders});
+      fingers.push({body,joint,colliders,axis});
     }
     state.collider = housing;
   }
@@ -103,6 +110,7 @@ export async function createPhysics() {
     prizes.length = 0;
     flexibleColliders.clear();
     plushColliders.clear();
+    prizeByBody.clear();
     createRig();
     const recline = new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-Math.PI/2);
     for (const {position:[x,z],yaw,kind,size,tilt=0,layer=0} of m.prizes) {
@@ -128,10 +136,12 @@ export async function createPhysics() {
           flexibleColliders.set(collider.handle,part);
         }
       }
-      prizes.push({body,size,flex,active:true,extent:plushProfile(kind).map(piece=>({
+      const prize = {body,size,flex,active:true,gripMask:0,gripCount:0,slipSpeed:0,extent:plushProfile(kind).map(piece=>({
         center:new Vector3(...piece.at).multiplyScalar(size),
         size:new Vector3(...piece.size).multiplyScalar(size), roll:piece.roll ?? 0
-      }))});
+      }))};
+      prizes.push(prize);
+      prizeByBody.set(body.handle,prize);
     }
     anchorPrevious.set(0,railHeight,0);
     state.slack = 0;
@@ -139,9 +149,9 @@ export async function createPhysics() {
     state.distance = HOME_LENGTH;
     state.touching = false;
     state.hardContact = false;
-    state.contactCount = state.support = state.resistance = 0;
-    state.gripping = state.slipSpeed = state.impact = 0;
+    state.contactCount = state.bearingCount = state.support = state.resistance = state.impact = 0;
     state.material = null;
+    state.escape.set(0,0,0);
   }
 
   function resolveRopePoint() {
@@ -167,7 +177,15 @@ export async function createPhysics() {
       state.tension = Math.max(0,Math.min(lifting ? 62 : 48,extension*stiffness+separation*damping));
       head.applyImpulseAtPoint(ropeDirection.multiplyScalar(state.tension*STEP),ropePoint,true);
     }
+    inverseHead.copy(bodyRotation).invert();
     for (const finger of fingers) {
+      jointRotation.copy(finger.body.rotation()).premultiply(inverseHead);
+      const extension = closedFraction(jawAngle(jointRotation,finger.axis));
+      // The return spring stretches as the collar closes. Its opening torque acts on both sides of the hinge.
+      const returnTorque = .045+.22*extension;
+      springImpulse.copy(finger.axis).applyQuaternion(bodyRotation).multiplyScalar(returnTorque*STEP);
+      finger.body.applyTorqueImpulse(springImpulse,true);
+      head.applyTorqueImpulse(springImpulse.negate(),true);
       finger.joint.configureMotorPosition(angle,holding ? gripStrength : 2.4,holding ? .22 : .17);
     }
     world.step();
@@ -175,9 +193,10 @@ export async function createPhysics() {
     state.slack = length - state.distance;
     state.touching = false;
     state.hardContact = false;
-    state.contactCount = state.support = state.resistance = 0;
-    state.gripping = state.slipSpeed = state.impact = 0;
+    state.contactCount = state.bearingCount = state.support = state.resistance = state.impact = 0;
     state.material = null;
+    state.escape.set(0,0,0);
+    for (const prize of prizes) prize.gripMask = prize.gripCount = prize.slipSpeed = 0;
     if (measureContact) measureRigContacts();
     for (const item of prizes) {
       if (!item.active || item.delivery) continue;
@@ -192,12 +211,13 @@ export async function createPhysics() {
   }
 
   function measureRigContacts() {
-    const realContact = (collider,finger) => {
+    const realContact = (collider,finger,footBit) => {
       let touching = false;
       world.contactPairsWith(collider, other => {
         const body = other.parent();
         if (body && (body.handle === head.handle || fingers.some(f=>f.body.handle===body.handle))) return;
         const part = flexibleColliders.get(other.handle);
+        const prize = body && prizeByBody.get(body.handle);
         world.contactPair(collider,other,(manifold,flipped) => {
           const normal = manifold.normal();
           const upwardNormal = normal.y*(flipped ? 1 : -1);
@@ -206,16 +226,24 @@ export async function createPhysics() {
               touching = true;
               if (!body) state.hardContact = true;
               const impulse = manifold.contactImpulse(i);
-              state.support += impulse*Math.max(0,upwardNormal);
+              const support = impulse*Math.max(0,upwardNormal);
+              state.support += support;
+              if (finger) finger.support += support;
               state.resistance += impulse*Math.max(0,-upwardNormal);
+              const away = flipped ? impulse : -impulse;
+              contactDirection.set(normal.x,0,normal.z).multiplyScalar(away);
+              state.escape.add(contactDirection);
               noteImpact(materials.get(other.handle) ?? 'cloth',impulse);
-              if (finger && body && impulse>.0008) {
-                finger.gripping = true;
+              if (finger && prize && impulse>.0009) {
+                if (!(prize.gripMask & footBit)) {
+                  prize.gripMask |= footBit;
+                  prize.gripCount++;
+                }
                 const contact = manifold.numSolverContacts() ? manifold.solverContactPoint(0) : null;
                 if (contact) {
                   delta.copy(finger.body.velocityAtPoint(contact)).sub(body.velocityAtPoint(contact));
                   delta.addScaledVector(normal,-delta.dot(normal));
-                  state.slipSpeed = Math.max(state.slipSpeed,delta.length());
+                  prize.slipSpeed = Math.max(prize.slipSpeed,delta.length());
                 }
               }
               if (part) part.sample(impulse,flipped ? manifold.localContactPoint1(i) : manifold.localContactPoint2(i),
@@ -226,14 +254,15 @@ export async function createPhysics() {
       });
       return touching;
     };
-    const housingContact = realContact(state.collider);
-    for (const finger of fingers) {
+    let housingContact = false;
+    for (const collider of state.collider) housingContact = realContact(collider) || housingContact;
+    fingers.forEach((finger,index)=>{
       let touching = false;
-      finger.gripping = false;
-      for (const collider of finger.colliders) touching = realContact(collider,finger) || touching;
+      finger.support = 0;
+      for (const collider of finger.colliders) touching = realContact(collider,finger,1<<index) || touching;
       if (touching) state.contactCount++;
-      if (finger.gripping) state.gripping++;
-    }
+      if (finger.support>STEP*.8) state.bearingCount++;
+    });
     state.touching = housingContact || state.contactCount>0;
   }
   function noteImpact(material,impulse) {

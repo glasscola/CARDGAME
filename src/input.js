@@ -1,6 +1,9 @@
+import {makeJoystick} from './joystick-model.js';
+
 export function connectInput({drop, reset, changeView}) {
   const stick = document.querySelector('#joystick');
   const lever = stick.querySelector('.stick-lever');
+  const pose = makeJoystick(stick);
   const direction = [0, 0];
   let pointer = null;
   let startX = 0;
@@ -17,6 +20,7 @@ export function connectInput({drop, reset, changeView}) {
     direction[0] = distance ? x / distance * strength : 0;
     direction[1] = distance ? y / distance * strength : 0;
     lever.style.transform = 'rotateX(' + (-y * scale / travel * 31) + 'deg) rotateZ(' + (x * scale / travel * 32) + 'deg)';
+    pose(x*scale/travel,y*scale/travel);
   }
 
   function release() {

@@ -39,3 +39,7 @@ header{height:65px;display:flex;justify-content:space-between;align-items:center
 @media(prefers-reduced-motion:reduce){.stick-lever{transition:none}}
 
 #viewport{touch-action:pan-y}
+.stick-hardware{display:none;position:absolute;inset:-6px 0 0;pointer-events:none}
+.has-hardware .stick-hardware{display:block}
+.has-hardware .stick-well{display:none}
+.stick-hardware canvas{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 2px #1022343d)}
