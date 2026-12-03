@@ -1,9 +1,10 @@
 import {cabinetScale,clawScale,enclosure,machine} from '../../machines/bridge-box.js';
 import {plush,plushBounds,plushPose,zooKinds} from './catalog.js';
 
-const columns=8, rows=5;
-const xStep=.455, zStep=.486;
+const columns=9, rows=6;
+const xStep=.3975, zStep=.3888;
 const inset={x:-1.59,z:-.972};
+const upperMin=24, upperMax=28;
 const ordinary=zooKinds.filter(kind=>!plush[kind].special);
 const specials=zooKinds.filter(kind=>plush[kind].special);
 
@@ -16,7 +17,7 @@ for(let row=0;row<rows;row++){
     if (safeX || safeZ) cells.push([x,z,(row+col)%2]);
   }
 }
-export const maximumPrizeCount=cells.length+20;
+export const maximumPrizeCount=cells.length+upperMax;
 
 function shuffled(items,random) {
   const result=[...items];
@@ -34,7 +35,7 @@ export function createPrizeLayout(random=Math.random) {
   const baseCells=shuffled(cells,random).slice(0,cells.length-count(0,2));
   const upperCells=baseCells.filter(([x,z])=>x>machine.chute.edgeX+.58 || z<machine.chute.edgeZ-.52);
   const deck=shuffled(ordinary,random);
-  const topCount=count(16,20);
+  const topCount=count(upperMin,upperMax);
 
   function makePrize([x,z,batch],kind,layer) {
     const design=plush[kind];
@@ -72,8 +73,12 @@ export function createPrizeLayout(random=Math.random) {
     const candidates=kinds.map(k=>makePrize(cell,k,layer));
     const [x,z]=cell;
     const nearby=previous.filter(p=>Math.hypot(p.position[0]-x,p.position[1]-z)<.61);
-    const cost=p=>(insideCabinet(p) ? 0 : 12)+nearby.reduce((sum,q)=>sum+(q.kind===p.kind ? 3 : family(q)===family(p) ? 1 : 0),0);
-    return candidates.sort((a,b)=>cost(a)-cost(b))[0];
+    const ranked=candidates.map(prize=>{
+      const tone=family(prize);
+      const cost=(insideCabinet(prize) ? 0 : 12)+nearby.reduce((sum,q)=>sum+(q.kind===prize.kind ? 3 : family(q)===tone ? 1 : 0),0);
+      return {prize,cost};
+    });
+    return ranked.sort((a,b)=>a.cost-b.cost)[0].prize;
   }
 
   const floor=[];
