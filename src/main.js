@@ -26,6 +26,7 @@ const audio = createMachineAudio(document.querySelector('#sound'));
 const album = createAlbum();
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
+const roundTime = 30;
 const stock = document.querySelector('#prize-stock');
 
 async function start() {
@@ -76,7 +77,11 @@ async function start() {
   const camera = new T.PerspectiveCamera(38,1,.05,45);
   const target = new T.Vector3(0,1.59*scale,0);
   const focus = target.clone();
-  let portrait = false;
+  let portrait = false, baseFov = 38;
+  // A wide lens bolted under the claw housing, looking straight down with the machine's back at the top.
+  const craneView = 4, craneFov = 74;
+  const craneLens = new T.Vector3(0,-.28*clawScale,0);
+  const craneTilt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2);
   const viewOffsets = m.views.map(view => new T.Vector3(...view).multiplyScalar(scale));
   const cameraOffset = viewOffsets[0].clone();
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -85,7 +90,9 @@ async function start() {
     if (!w || !h) return;
     camera.aspect = w/h;
     portrait = camera.aspect < .91 && w <= 700;
-    camera.fov = portrait ? 43 : camera.aspect < 1 ? 50 : 38;
+    baseFov = portrait ? 43 : camera.aspect < 1 ? 50 : 38;
+    // draw() swaps in the crane lens; view is not declared yet when this first runs.
+    camera.fov = baseFov;
     camera.updateProjectionMatrix();
     renderer.setSize(w,h,false);
   }).observe(viewport);
@@ -112,7 +119,7 @@ async function start() {
   const carryDelta = new T.Vector3();
   const extentUp = new T.Vector3(), pieceRotation = new T.Quaternion();
   const vertical = new T.Vector3(0,1,0);
-  let carryDuration = 0, flapVelocity = 0;
+  let flapVelocity = 0;
   let clock = 0, slipUntil = 0;
   let grippedPrize = null, strongestGrip = 0;
   const velocity = new T.Vector3();
@@ -123,6 +130,9 @@ async function start() {
   let available = 0, started = false;
   let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
   let tensionLimitedAim = false;
+  const trolleySpeed = 1.36*clawScale, trolleyBrake = 30*clawScale, motorResponse = 30;
+  let timeLeft = roundTime, timerRunning = false;
+  const timer = document.querySelector('#timer');
   const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH,clawScale);
 
   const controls = connectInput({drop:begin,reset,changeView(index) {
@@ -142,11 +152,18 @@ async function start() {
       snagTime = stalledFor = releaseStarted = reboundUntil = 0;
     }
     if (name==='recover') recovery.begin(anchor,length,physics.state.escape,physics.state.roofLoad);
-    if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/(1.65*clawScale));
+    if (name==='carry') velocity.set(0,0,0);
+    if (name!=='aim') timerRunning = false;
+    if (name==='aim') { timeLeft = roundTime; showTime(); }
     if (name==='aim') renderer.shadowMap.needsUpdate = true;
     status.textContent = messages[name];
     dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active || prize.delivery);
     controls.setEnabled(!dropButton.disabled);
+  }
+
+  function showTime() {
+    timer.textContent = String(Math.ceil(timeLeft));
+    timer.classList.toggle('urgent',timerRunning && timeLeft<=10);
   }
 
   function begin() {
@@ -161,6 +178,7 @@ async function start() {
     strongestGrip = 0;
     blockedFor = 0;
     recovery.reset();
+    velocity.set(0,0,0);
     setStage('lower');
   }
 
@@ -237,13 +255,15 @@ async function start() {
     else inputView ??= view;
     const [x,,z] = m.views[inputView ?? view];
     const angle = Math.atan2(x,z);
-    desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle)).multiplyScalar(1.36*clawScale);
+    desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle));
+    // Each axis has its own motor that is either off or at full speed, so diagonals run faster.
     for (const axis of ['x','z']) {
+      desired[axis] = Math.abs(desired[axis])>.38 ? Math.sign(desired[axis])*trolleySpeed : 0;
       const remaining = m.bounds[axis]*scale - Math.sign(desired[axis])*anchor[axis];
-      const limit = Math.sqrt(2*7*clawScale*Math.max(0,remaining));
+      const limit = Math.sqrt(2*trolleyBrake*Math.max(0,remaining));
       desired[axis] = clamp(desired[axis],-limit,limit);
     }
-    velocity.lerp(desired,1-Math.exp(-(right || down ? 12 : 19)*STEP));
+    velocity.lerp(desired,1-Math.exp(-motorResponse*STEP));
     moveAnchor();
     if (tensionLimitedAim) {
       // Keep the fingers open and take in line only as the obstruction gives way.
@@ -255,10 +275,17 @@ async function start() {
 
   function updateWinch() {
     elapsed += STEP;
-    if (stage === 'aim') aim();
+    if (stage === 'aim') {
+      if (!timerRunning && !dropButton.disabled && (controls.direction[0] || controls.direction[1])) timerRunning = true;
+      if (timerRunning) {
+        const shown = Math.ceil(timeLeft);
+        timeLeft = Math.max(0,timeLeft-STEP);
+        if (Math.ceil(timeLeft)!==shown) showTime();
+        if (timeLeft===0) { begin(); return; }
+      }
+      aim();
+    }
     if (stage === 'lower') {
-      velocity.multiplyScalar(Math.exp(-15*STEP));
-      moveAnchor();
       const multipleFeet = physics.state.bearingCount > 1;
       const support = physics.state.support/(STEP*clawScale*loadScale);
       const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065)*clawScale && (support>1.4 || physics.head.linvel().y>-.18);
@@ -317,9 +344,21 @@ async function start() {
         }
       }
     } else if (stage === 'carry') {
-      const u = clamp(elapsed/carryDuration,0,1);
-      anchor.copy(from).lerp(carryTarget,ease(u));
-      if (u===1) setStage('release');
+      // Both axis motors run at full speed toward the chute and brake hard at their limit switches.
+      let arrived = true;
+      for (const axis of ['x','z']) {
+        const gap = carryTarget[axis]-anchor[axis];
+        const want = Math.sign(gap)*Math.min(trolleySpeed,Math.sqrt(2*trolleyBrake*Math.abs(gap)));
+        velocity[axis] += (want-velocity[axis])*(1-Math.exp(-motorResponse*STEP));
+        anchor[axis] += velocity[axis]*STEP;
+        if (Math.abs(carryTarget[axis]-anchor[axis])>.004*scale || Math.abs(velocity[axis])>.03*scale) arrived = false;
+      }
+      if (arrived || elapsed>8) {
+        anchor.x = carryTarget.x;
+        anchor.z = carryTarget.z;
+        velocity.set(0,0,0);
+        setStage('release');
+      }
     } else if (stage === 'release' && elapsed>.48) {
       setStage('settle');
     } else if (stage === 'settle' && elapsed>1.04) {
@@ -448,6 +487,12 @@ async function start() {
     const framing = portrait ? Math.max(.93,.52/camera.aspect) : Math.max(1,.90/camera.aspect);
     camera.position.copy(cameraOffset).multiplyScalar(framing).add(target);
     camera.lookAt(target);
+    const fov = view===craneView ? craneFov : baseFov;
+    if (camera.fov!==fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    if (view===craneView) {
+      camera.position.copy(craneLens).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
+      camera.quaternion.copy(claw.spindle.quaternion).multiply(craneTilt);
+    }
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
     audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/(clawScale*loadScale));
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
