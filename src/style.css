@@ -43,3 +43,13 @@ header{height:65px;display:flex;justify-content:space-between;align-items:center
 .has-hardware .stick-hardware{display:block}
 .has-hardware .stick-well{display:none}
 .stick-hardware canvas{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 2px #1022343d)}
+#prize-reveal{width:min(92vw,460px);max-height:92dvh;padding:18px;border:1px solid #91b4ca;border-radius:14px;background:#f1f9fd;color:#16384d;box-shadow:0 20px 70px #09283b75;overflow:auto}
+#prize-reveal::backdrop{background:#102a3c91;backdrop-filter:blur(3px)}
+#prize-title{margin:0 0 13px;font-size:clamp(1.15rem,4.2vw,1.6rem);text-align:center}
+#prize-image{display:block;width:min(100%,62dvh);height:auto;aspect-ratio:1;margin:auto;border-radius:8px;background:#e0eff7}
+.prize-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin-top:15px}
+.prize-actions button,.prize-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border:1px solid #a1bacb;border-radius:7px;background:#fff;color:#153b55;font:inherit;text-decoration:none}
+.prize-actions a[aria-disabled=true]{opacity:.55;pointer-events:none}
+.prize-actions form button{background:#215c7b;color:#fff;border-color:#215c7b}
+#prize-message{margin:8px 0 0;text-align:center;font-size:.88rem}
+#prize-message:empty{display:none}

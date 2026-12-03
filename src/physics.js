@@ -1,8 +1,8 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards,returnRamp} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
 import {plush,plushProfile} from '../content/prizes/plush/catalog.js';
-import {makeFlexiblePart} from '../content/prizes/plush/compliance.js';
+import {createSoftPart} from '../content/prizes/plush/stuffing.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
 
 export const STEP = 1/120;
@@ -15,7 +15,7 @@ export async function createPhysics() {
   const world = new R.World({x:0,y:-9.81,z:0});
   world.timestep = STEP;
   world.numSolverIterations = 18;
-  world.maxCcdSubsteps = 8;
+  world.maxCcdSubsteps = 10;
   const materials = new Map();
   const fixed = (shape,x,y,z,material,friction=.55) => {
     const collider = world.createCollider(shape.setTranslation(x*scale,y*scale,z*scale).setFriction(friction));
@@ -37,10 +37,17 @@ export async function createPhysics() {
   for (const {size,position} of chuteGuards) {
     fixed(cuboid(...size.map(value=>value/2)),...position,'acrylic');
   }
+  const glassHeight = (enclosure.roofBottom-enclosure.glassBottom)/2;
+  const glassY = enclosure.glassBottom+glassHeight;
+  const wallHalfZ = (enclosure.frontZ-enclosure.backZ)/2+.05;
+  const wallMidZ = (enclosure.frontZ+enclosure.backZ)/2;
+  const lowFriction = shape=>shape.setFrictionCombineRule(R.CoefficientCombineRule.Min);
   for (const side of [-1,1]) {
-    fixed(cuboid(.03,1.15,1.25),side*1.88,1.73,0,'glass');
-    fixed(cuboid(1.86,1.15,.03),0,1.73,side*1.28,'glass');
+    fixed(lowFriction(cuboid(.024,glassHeight,wallHalfZ)),side*(enclosure.sideX+.024),glassY,wallMidZ,'glass',.19);
+    const glassZ = side<0 ? enclosure.backZ : enclosure.frontZ;
+    fixed(lowFriction(cuboid(enclosure.sideX+.036,glassHeight,.024)),0,glassY,glassZ+side*.024,'glass',.19);
   }
+  fixed(lowFriction(cuboid(enclosure.sideX+.025,.043,wallHalfZ)),0,enclosure.roofBottom+.043,wallMidZ,'ceiling',.22);
   const prizes = [];
   const fingers = [];
   const flexibleColliders = new Map();
@@ -56,7 +63,7 @@ export async function createPhysics() {
   const segmentRotation = new Quaternion();
   const inverseHead = new Quaternion(), jointRotation = new Quaternion();
   const springImpulse = new Vector3(), contactDirection = new Vector3();
-  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,bearingCount:0,support:0,resistance:0,impact:0,material:null,escape:new Vector3(),ropePoint};
+  const state = {slack:0,tension:0,distance:HOME_LENGTH,touching:false,hardContact:false,contactCount:0,bearingCount:0,support:0,resistance:0,sideLoad:0,roofLoad:0,impact:0,material:null,escape:new Vector3(),ropePoint};
 
   function createRig() {
     const height = railHeight-HOME_LENGTH-ATTACH_Y;
@@ -113,33 +120,37 @@ export async function createPhysics() {
     prizeByBody.clear();
     createRig();
     const recline = new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-Math.PI/2);
-    for (const {position:[x,z],yaw,kind,size,tilt=0,layer=0} of m.prizes) {
+    for (const {position:[x,z],yaw,kind,variant,size,tilt=0,layer=0} of m.prizes) {
       const rotation = new Quaternion().setFromAxisAngle(up,yaw).multiply(recline)
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),tilt));
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(x*scale,m.trayHeight*scale+.22*size+layer,z*scale).setRotation(rotation)
         .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(.45).setAngularDamping(.60));
-      const flex = [];
-      for (const [index,piece] of plushProfile(kind).entries()) {
-        const [halfX,halfY,halfZ] = piece.size.map(value=>value*size*.96);
-        const radius = Math.min(halfX,halfY,halfZ)*(index===0 ? .68 : .88);
-        const shape = R.ColliderDesc.roundCuboid(halfX-radius,halfY-radius,halfZ-radius,radius)
-          .setTranslation(...piece.at.map(value=>value*size))
-          .setRotation({x:0,y:0,z:Math.sin((piece.roll ?? 0)/2),w:Math.cos((piece.roll ?? 0)/2)})
-          .setMass((index===0 ? plush[kind].bodyMass : index===1 ? plush[kind].headMass : .014)*size**3)
-          .setFriction(plush[kind].friction * (index===4 || index===7 ? .88 : 1));
-        const collider = world.createCollider(shape,body);
-        plushColliders.add(collider.handle);
-        const part = makeFlexiblePart(index,kind,piece,size,collider,radius);
-        if (part) {
+      const flex = [], colliders = [];
+      const pieces = plushProfile(kind);
+      for (const [index,piece] of pieces.entries()) {
+        const mass = (index===0 ? plush[kind].bodyMass : index===1 ? plush[kind].headMass : .014)*size**3;
+        const ear = index===4 || index===7;
+        const attach = (extent,center,rotation,fraction) => {
+          const half = extent.clone();
+          const radius = Math.min(half.x,half.y,half.z)*(index===0 ? .70 : .86);
+          const shape = R.ColliderDesc.roundCuboid(half.x-radius,half.y-radius,half.z-radius,radius)
+            .setTranslation(center.x,center.y,center.z).setRotation(rotation).setMass(mass*fraction)
+            .setFriction(plush[kind].friction*(ear ? .88 : 1));
+          const collider = world.createCollider(shape,body);
+          colliders.push(collider);
+          plushColliders.add(collider.handle);
+          return {collider,radius};
+        };
+        if (index===1) {
+          attach(new Vector3(...piece.size).multiplyScalar(size*.96),new Vector3(...piece.at).multiplyScalar(size),new Quaternion(),1);
+        } else {
+          const part = createSoftPart(index,kind,piece,size,attach);
           flex.push(part);
-          flexibleColliders.set(collider.handle,part);
+          for (const shape of part.shapes) flexibleColliders.set(shape.collider.handle,{part,shape});
         }
       }
-      const prize = {body,size,flex,active:true,gripMask:0,gripCount:0,slipSpeed:0,extent:plushProfile(kind).map(piece=>({
-        center:new Vector3(...piece.at).multiplyScalar(size),
-        size:new Vector3(...piece.size).multiplyScalar(size), roll:piece.roll ?? 0
-      }))};
+      const prize = {kind,variant,body,size,flex,colliders,active:true,gripMask:0,gripCount:0,slipSpeed:0};
       prizes.push(prize);
       prizeByBody.set(body.handle,prize);
     }
@@ -149,7 +160,7 @@ export async function createPhysics() {
     state.distance = HOME_LENGTH;
     state.touching = false;
     state.hardContact = false;
-    state.contactCount = state.bearingCount = state.support = state.resistance = state.impact = 0;
+    state.contactCount = state.bearingCount = state.support = state.resistance = state.sideLoad = state.roofLoad = state.impact = 0;
     state.material = null;
     state.escape.set(0,0,0);
   }
@@ -173,7 +184,8 @@ export async function createPhysics() {
       // The winch and cable yield under load. Their extension releases through
       // the suspended bodies' momentum as soon as a snag lets go.
       const stiffness = lifting ? 470 : 1900;
-      const damping = lifting ? 7.5 : 29;
+      const docking = lifting && length<HOME_LENGTH+.28;
+      const damping = docking ? 17 : lifting ? 7.5 : 29;
       state.tension = Math.max(0,Math.min(lifting ? 62 : 48,extension*stiffness+separation*damping));
       head.applyImpulseAtPoint(ropeDirection.multiplyScalar(state.tension*STEP),ropePoint,true);
     }
@@ -193,7 +205,7 @@ export async function createPhysics() {
     state.slack = length - state.distance;
     state.touching = false;
     state.hardContact = false;
-    state.contactCount = state.bearingCount = state.support = state.resistance = state.impact = 0;
+    state.contactCount = state.bearingCount = state.support = state.resistance = state.sideLoad = state.roofLoad = state.impact = 0;
     state.material = null;
     state.escape.set(0,0,0);
     for (const prize of prizes) prize.gripMask = prize.gripCount = prize.slipSpeed = 0;
@@ -204,7 +216,9 @@ export async function createPhysics() {
       const airborne = item.body.translation().y>m.trayHeight*scale+.58;
       const rotation = airborne ? item.body.rotation() : null;
       for (const part of item.flex) {
-        if (measureContact && moving && !airborne) measureClothPressure(part);
+        if (measureContact && moving && (item.gripCount>0 || !airborne)) {
+          for (const shape of part.shapes) measureClothPressure(part,shape);
+        }
         part.advance(STEP,rotation,airborne);
       }
     }
@@ -217,6 +231,7 @@ export async function createPhysics() {
         const body = other.parent();
         if (body && (body.handle === head.handle || fingers.some(f=>f.body.handle===body.handle))) return;
         const part = flexibleColliders.get(other.handle);
+        const material = materials.get(other.handle);
         const prize = body && prizeByBody.get(body.handle);
         world.contactPair(collider,other,(manifold,flipped) => {
           const normal = manifold.normal();
@@ -226,14 +241,17 @@ export async function createPhysics() {
               touching = true;
               if (!body) state.hardContact = true;
               const impulse = manifold.contactImpulse(i);
-              const support = impulse*Math.max(0,upwardNormal);
+              const support = material==='glass' ? 0 : impulse*Math.max(0,upwardNormal);
               state.support += support;
               if (finger) finger.support += support;
-              state.resistance += impulse*Math.max(0,-upwardNormal);
+              const resistance = impulse*Math.max(0,-upwardNormal);
+              if (material==='glass') state.sideLoad += impulse;
+              else if (material==='ceiling') state.roofLoad += resistance;
+              else state.resistance += resistance;
               const away = flipped ? impulse : -impulse;
               contactDirection.set(normal.x,0,normal.z).multiplyScalar(away);
               state.escape.add(contactDirection);
-              noteImpact(materials.get(other.handle) ?? 'cloth',impulse);
+              noteImpact(material==='ceiling' ? 'metal' : material ?? 'cloth',impulse);
               if (finger && prize && impulse>.0009) {
                 if (!(prize.gripMask & footBit)) {
                   prize.gripMask |= footBit;
@@ -246,7 +264,7 @@ export async function createPhysics() {
                   prize.slipSpeed = Math.max(prize.slipSpeed,delta.length());
                 }
               }
-              if (part) part.sample(impulse,flipped ? manifold.localContactPoint1(i) : manifold.localContactPoint2(i),
+              if (part) part.part.sample(part.shape,impulse,flipped ? manifold.localContactPoint1(i) : manifold.localContactPoint2(i),
                 flipped ? manifold.localNormal1() : manifold.localNormal2(),STEP);
             }
           }
@@ -272,8 +290,8 @@ export async function createPhysics() {
     }
   }
 
-  function measureClothPressure(part) {
-    const collider = part.collider;
+  function measureClothPressure(part,shape) {
+    const collider = shape.collider;
     world.contactPairsWith(collider,other=>{
       const stacked = plushColliders.has(other.handle);
       if (!stacked && !materials.has(other.handle)) return;
@@ -283,7 +301,7 @@ export async function createPhysics() {
           if (manifold.contactDist(i)>.006) continue;
           const impulse = manifold.contactImpulse(i);
           const contact = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
-          part.sample(impulse*(stacked ? .78 : .32),contact,normal,STEP);
+          part.sample(shape,impulse*(stacked ? .76 : .34),contact,normal,STEP);
           noteImpact(materials.get(other.handle) ?? 'cloth',impulse*.58);
         }
       });

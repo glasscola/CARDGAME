@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m,cabinetScale,trayPanels,chuteGuards,returnRamp} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
 const enamel = new T.MeshStandardMaterial({color:0xf5fbff,metalness:.08,roughness:.34});
@@ -148,18 +148,25 @@ export function makeCabinet(scene) {
     fastener(cabinet,x,.46,1.432);
   }
   const glass = new T.MeshPhysicalMaterial({color:0xd0edeb,metalness:.10,roughness:.080,transparent:true,opacity:.085,depthWrite:false,side:T.FrontSide,envMapIntensity:1.35});
+  const paneHeight = enclosure.glassTop-enclosure.glassBottom;
+  const paneY = enclosure.glassBottom+paneHeight/2;
   for (const x of [-1.92,1.92]) {
-    const pane = new T.Mesh(new T.PlaneGeometry(2.52,2.48),glass);
-    pane.position.set(x,1.81,0);
+    const pane = new T.Mesh(new T.PlaneGeometry(enclosure.frontZ-enclosure.backZ,paneHeight),glass);
+    pane.position.set(Math.sign(x)*enclosure.sideX,paneY,0);
     pane.rotation.y = Math.sign(x)*Math.PI/2;
     cabinet.add(pane);
   }
-  const front = new T.Mesh(new T.PlaneGeometry(3.84,2.49),glass);
-  front.position.set(0,1.81,1.273);
+  const front = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,paneHeight),glass);
+  front.position.set(0,paneY,enclosure.frontZ);
   cabinet.add(front);
-  const back = new T.Mesh(new T.PlaneGeometry(3.8,2.46),new T.MeshStandardMaterial({color:0xd7e8f0,roughness:.62,metalness:.06,side:T.DoubleSide}));
-  back.position.set(0,1.81,-1.266);
+  const back = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,paneHeight),new T.MeshStandardMaterial({color:0xd7e8f0,roughness:.62,metalness:.06,side:T.DoubleSide}));
+  back.position.set(0,paneY,enclosure.backZ);
   cabinet.add(back);
+  const ceiling = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,enclosure.frontZ-enclosure.backZ),
+    new T.MeshStandardMaterial({color:0xdce6ec,roughness:.7,side:T.BackSide}));
+  ceiling.rotation.x = -Math.PI/2;
+  ceiling.position.set(0,enclosure.roofBottom,(enclosure.frontZ+enclosure.backZ)/2);
+  cabinet.add(ceiling);
   for (const {minX,maxX,minZ,maxZ} of trayPanels) {
     block(cabinet,[maxX-minX,.076,maxZ-minZ],[(maxX+minX)/2,m.trayHeight-.038,(maxZ+minZ)/2],tray).receiveShadow = true;
   }
