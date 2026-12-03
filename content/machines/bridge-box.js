@@ -12,7 +12,9 @@ export const machine = {
   bounds: {x: 1.51, z: .99},
   chute: {x: -1.31, z: .66, edgeX: -.75, edgeZ: .05, halfX: .55, halfZ: .60, captureY: .48},
   views: [
-    [1.38, 1.44, 6.30], [-5.92, 1.9, 1.5], [5.92, 1.9, 1.5], [0, 6.75, .75]
+    [0, 1.44, 6.45], [-5.92, 1.9, 1.5], [5.92, 1.9, 1.5], [0, 6.75, .75],
+    // Claw camera: the stick keeps the front-view mapping.
+    [0, 6.75, .75]
   ]
 };
 

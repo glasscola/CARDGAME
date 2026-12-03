@@ -11,6 +11,8 @@ export const ATTACH_Y = .185*clawScale;
 export const MAX_LENGTH = 2.98*clawScale;
 const forceScale = clawScale*clawScale;
 const plushAirDamping = .18;
+// Light stuffed toys keep tumbling in the air; contact friction, not drag, settles them.
+const plushSpinDamping = .35;
 const clothSettleTime = .75;
 const clothMotionSpeed = .10*clawScale;
 const quietBeforeSleep = .42;
@@ -165,7 +167,7 @@ export async function createPhysics() {
       const clearance = plush[kind].shape ? -plushBounds(kind,rotation,size).min.y : .23*size;
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(x*scale,m.trayHeight*scale+clearance+lift,z*scale).setRotation(rotation)
-        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(.85));
+        .setCcdEnabled(true).setSoftCcdPrediction(.012).setLinearDamping(plushAirDamping).setAngularDamping(plushSpinDamping));
       const flex = [], colliders = [];
       const pieces = plushProfile(kind);
       for (const [index,piece] of pieces.entries()) {

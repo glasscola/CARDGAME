@@ -6,7 +6,7 @@
   <header><div class="brand"><strong>CRANE STATION</strong><span id="prize-stock">봉제 인형</span></div><div class="header-actions"><button id="album-button" aria-haspopup="dialog">내 도감</button><button id="reset" disabled>배치 초기화</button></div></header>
   <section class="stage" aria-label="3D 크레인 기계">
     <div id="viewport"></div>
-    <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면</button><button data-view="1" aria-pressed="false">왼쪽</button><button data-view="2" aria-pressed="false">오른쪽</button><button data-view="3" aria-pressed="false">위</button></nav>
+    <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면</button><button data-view="1" aria-pressed="false">왼쪽</button><button data-view="2" aria-pressed="false">오른쪽</button><button data-view="3" aria-pressed="false">위</button><button data-view="4" aria-pressed="false">크레인</button></nav>
   </section>
   <section class="deck" aria-label="기계 조작대">
     <span class="screw screw-left" aria-hidden="true"></span><span class="screw screw-right" aria-hidden="true"></span>
@@ -17,7 +17,7 @@
       </button>
       <span id="stick-help">스틱을 눌러 움직이세요</span>
     </div>
-    <div class="instrument"><div class="readout"><span>획득</span><output id="score">0</output></div><p id="status" role="status">기계를 준비하고 있어요</p></div>
+    <div class="instrument"><div class="readouts"><div class="readout"><span>획득</span><output id="score">0</output></div><div class="readout"><span>시간</span><output id="timer" aria-label="남은 시간(초)">30</output></div></div><p id="status" role="status">기계를 준비하고 있어요</p></div>
     <button id="drop" type="button" disabled>선택</button>
     <button id="sound" class="sound" type="button" aria-label="소리 끄기" aria-pressed="true">소리</button>
   </section>

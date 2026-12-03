@@ -98,14 +98,17 @@ export function makeClaw(scene,scale=1) {
   const a = new T.Vector3(), b = new T.Vector3();
   const localRotation = new T.Quaternion(), relative = new T.Quaternion();
   const powerStart = new T.Vector3(), powerEnd = new T.Vector3();
+  const bow = new T.Vector3(), slackSide = new T.Vector3(-1,0,0);
   function updateCable(anchor,attachment,length) {
     const span = anchor.distanceTo(attachment);
     const excess = Math.max(0,length-span);
     const droop = Math.min(.32,Math.sqrt(excess*Math.max(.1,span)*.48));
     drum.rotation.y = length/(.046*scale);
+    // Slack line bows away from the side the claw leans toward; a plumb claw keeps the last direction.
+    bow.set(anchor.x-attachment.x,0,anchor.z-attachment.z);
+    if (bow.lengthSq()>(.004*scale)**2) slackSide.copy(bow.normalize());
     hoist((t,out)=>{
-      out.copy(anchor).lerp(attachment,t);
-      out.x -= droop*Math.sin(Math.PI*t);
+      out.copy(anchor).lerp(attachment,t).addScaledVector(slackSide,droop*Math.sin(Math.PI*t));
     });
     powerStart.set(.15,-.042,.042).multiplyScalar(scale).add(anchor);
     powerEnd.set(.15,.149,.065).multiplyScalar(scale).applyQuaternion(spindle.quaternion).add(spindle.position);

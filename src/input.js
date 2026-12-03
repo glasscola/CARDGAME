@@ -15,10 +15,11 @@ export function connectInput({drop, reset, changeView}) {
     const distance = Math.hypot(x, y);
     const scale = Math.min(1, travel / (distance || 1));
     const deadZone = travel * .075;
-    const normalized = Math.max(0, (Math.min(distance, travel) - deadZone) / (travel - deadZone));
-    const strength = touch ? normalized*(.34+.66*normalized) : normalized;
-    direction[0] = distance ? x / distance * strength : 0;
-    direction[1] = distance ? y / distance * strength : 0;
+    // Arcade sticks are 8-way microswitches: each axis motor is either off or at full speed.
+    const engaged = distance > Math.max(deadZone, travel * (touch ? .22 : .18));
+    const sector = Math.round(Math.atan2(y, x) / (Math.PI / 4)) * Math.PI / 4;
+    direction[0] = engaged ? Math.round(Math.cos(sector)) : 0;
+    direction[1] = engaged ? Math.round(Math.sin(sector)) : 0;
     lever.style.transform = 'rotateX(' + (-y * scale / travel * 31) + 'deg) rotateZ(' + (x * scale / travel * 32) + 'deg)';
     pose(x*scale/travel,y*scale/travel);
   }
