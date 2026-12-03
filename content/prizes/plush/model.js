@@ -4,6 +4,7 @@ import {detailFabric,detailPointedEar,embroiderPad} from './fabric-details.js';
 import {createDeformableSurface} from './deformable-surface.js';
 import {detailsFor} from './trims.js';
 import {compactFabric} from './compact-fabric.js';
+import {addAnimalDetails} from './animal-details.js';
 
 const sphere = new T.SphereGeometry(1,20,14);
 const pointed = new T.ConeGeometry(1,2,24);
@@ -81,6 +82,34 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     surfaceUpdates.set(index,createDeformableSurface(part));
   }
   const attachments = pieces.map(()=>[]);
+  group.userData.updateFlex = (part,alpha) => {
+    const mesh = flexible.get(part.index);
+    mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
+    mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha);
+  };
+  group.userData.updateSurface = part => surfaceUpdates.get(part.index)(part);
+  if (design.shape) {
+    const tones={fur,inner:inside,bib,accent:bow};
+    const shells=pieces.map(({at,size:dimensions,roll,point,tone},index)=>{
+      const mesh=oval(group,tones[tone ?? 'fur'],at,dimensions,roll);
+      if(point) mesh.geometry=pointed;
+      mesh.castShadow=index<=1;
+      mesh.receiveShadow=true;
+      const color=colors[tone==='accent' ? 'ribbon' : tone ?? 'fur'];
+      if(index<2 || pieces[index].role==='shell' || pieces[index].role==='ear') {
+        if(point) detailPointedEar(mesh,color);
+        else detailFabric(mesh,color,kind,index,pile);
+      }
+      attachments[index].push(mesh);
+      return mesh;
+    });
+    addAnimalDetails(design,colors,shells,attachments,(index,color,at,dimensions,roll)=>{
+      attachments[index].push(oval(group,cloth(color,.024),at,dimensions,roll));
+    });
+    attachments.forEach((meshes,index)=>makePart(index,meshes));
+    group.scale.setScalar(size);
+    return group;
+  }
   for (const [index,piece] of pieces.entries()) {
     if (piece.visible===false) continue;
     const {at,size:pieceSize,roll} = piece;
@@ -153,12 +182,6 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
   }
   attachments.forEach((meshes,index)=>{ if (index!==1 && pieces[index].visible!==false && meshes.length) makePart(index,meshes); });
   makePart(1,group.children.filter(mesh=>!mesh.isGroup).concat(attachments[1].filter(mesh=>mesh.isGroup)));
-  group.userData.updateFlex = (part,alpha) => {
-    const mesh = flexible.get(part.index);
-    mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
-    mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha);
-  };
-  group.userData.updateSurface = part => surfaceUpdates.get(part.index)(part);
   group.scale.setScalar(size);
   return group;
 }

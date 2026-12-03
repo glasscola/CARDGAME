@@ -10,7 +10,7 @@ function createPressureSites() {
 }
 
 export function createSoftPart(index,kind,piece,size,attachShape) {
-  const ear = index===4 || index===7;
+  const ear = piece.role ? piece.role==='ear' : index===4 || index===7;
   const belly = index===0;
   const head = index===1;
   const softness = kind==='teddy' ? 1 : kind==='bunny' ? .9 : .79;
@@ -52,7 +52,7 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
         addShape(factors,local,.095);
       }
     }
-  } else if (head) {
+  } else if (head || ['shell','horn','eyeBump'].includes(piece.role)) {
     addShape([.96,.96,.96],[0,0,0],1);
   } else {
     addShape([.98,.61,.98],[0,-direction*.33,0],.58);
