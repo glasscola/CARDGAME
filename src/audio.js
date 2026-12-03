@@ -12,7 +12,7 @@ export function createMachineAudio(button) {
   button.addEventListener('click', () => {
     enabled = !enabled;
     button.setAttribute('aria-pressed',String(enabled));
-    button.textContent = enabled ? '소리' : '음소거';
+    button.classList.toggle('muted',!enabled);
     button.setAttribute('aria-label',enabled ? '소리 끄기' : '소리 켜기');
     if (enabled) unlock();
     if (context) master.gain.setTargetAtTime(enabled ? .66 : 0,context.currentTime,.022);

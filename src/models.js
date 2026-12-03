@@ -1,14 +1,19 @@
 import * as T from 'three';
+import {makeRoom} from './room.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {machine as m,cabinetScale,clawScale,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
-const enamel = new T.MeshStandardMaterial({color:0xf5fbff,metalness:.08,roughness:.34});
-const graphite = new T.MeshStandardMaterial({color:0x38516b,metalness:.31,roughness:.44});
+// Muted 인형뽑기방 palette: cream body, dusty-rose base, warm charcoal and warm white light.
+const enamel = new T.MeshStandardMaterial({color:0xf3ece6,metalness:.06,roughness:.36});
+const rose = new T.MeshStandardMaterial({color:0xcf9ea6,metalness:.08,roughness:.42});
+const graphite = new T.MeshStandardMaterial({color:0x403639,metalness:.3,roughness:.46});
 const rubber = new T.MeshStandardMaterial({color:0x141716,roughness:.85});
-const trim = new T.MeshStandardMaterial({color:0x82bacb,metalness:.42,roughness:.32});
-const tray = new T.MeshStandardMaterial({color:0xcddfea,roughness:.77});
-const lamp = new T.MeshBasicMaterial({color:0xe1faff});
+const trim = new T.MeshStandardMaterial({color:0xc9a39a,metalness:.55,roughness:.3});
+const tray = new T.MeshStandardMaterial({color:0xe6dcd8,roughness:.77});
+const lamp = new T.MeshBasicMaterial({color:0xfff0de});
+const ledStrip = new T.MeshBasicMaterial({color:0xf2c4c8});
+const bulbs = [];
 const acrylic = new T.MeshPhysicalMaterial({color:0xaedff4,transparent:true,opacity:.29,depthWrite:false,roughness:.11,clearcoat:.85,metalness:.05});
 
 export function block(parent,size,position,material,radius=0) {
@@ -32,15 +37,15 @@ function sign(parent, text, size, position, light=false) {
   canvas.height = 144;
   const ctx = canvas.getContext('2d');
   const gradient = ctx.createLinearGradient(0,0,0,144);
-  gradient.addColorStop(0,light?'#f4feff':'#354e68');
-  gradient.addColorStop(1,light?'#d5eff6':'#203b56');
+  gradient.addColorStop(0,light?'#f4feff':'#4a3d42');
+  gradient.addColorStop(1,light?'#d5eff6':'#33292d');
   ctx.fillStyle = gradient;
   ctx.fillRect(0,0,1024,144);
-  ctx.strokeStyle = light?'#81aab9':'#9abdcf';
+  ctx.strokeStyle = light?'#81aab9':'#c9a39a';
   ctx.lineWidth = 3;
   ctx.strokeRect(11,11,1002,122);
   ctx.textAlign = 'center';
-  ctx.fillStyle = light?'#193e58':'#effdff';
+  ctx.fillStyle = light?'#193e58':'#fbeee8';
   ctx.font = 'bold 66px sans-serif';
   ctx.fillText(text,512,95);
   const map = new T.CanvasTexture(canvas);
@@ -51,6 +56,37 @@ function sign(parent, text, size, position, light=false) {
   parent.add(panel);
 }
 
+// Backlit acrylic sign: the light is in the texture, so it reads as lit in any room light.
+function marquee(parent,text,size,position) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = Math.round(1024*size[1]/size[0]);
+  const ctx = canvas.getContext('2d');
+  const h = canvas.height;
+  const back = ctx.createLinearGradient(0,0,0,h);
+  back.addColorStop(0,'#fbefe9');
+  back.addColorStop(1,'#efd6d3');
+  ctx.fillStyle = back;
+  ctx.fillRect(0,0,1024,h);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(h*.6)}px "Trebuchet MS","Segoe UI",sans-serif`;
+  ctx.shadowColor = '#e7959f';
+  ctx.shadowBlur = h*.12;
+  ctx.fillStyle = '#b4566a';
+  ctx.fillText(text,512,h*.53);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#9c4458';
+  ctx.fillText(text,512,h*.53);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 8;
+  const panel = new T.Mesh(new T.PlaneGeometry(...size),new T.MeshBasicMaterial({map,toneMapped:false,color:0xe6e6e6}));
+  panel.position.set(...position);
+  parent.add(panel);
+  return panel;
+}
+
 function fastener(parent,x,y,z) {
   const head = cylinder(parent,.027,.012,[x,y,z],metal,16);
   head.rotation.x = Math.PI/2;
@@ -58,31 +94,11 @@ function fastener(parent,x,y,z) {
 }
 
 function floor(scene) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#a3b9c9';
-  ctx.fillRect(0,0,256,256);
-  for (let i=0;i<4300;i++) {
-    ctx.fillStyle = i%3 ? '#f7fcff23' : '#4460801b';
-    ctx.fillRect((i*199)%256,(i*i*13+i*37)%256,1+(i%3),1+(i%2));
-  }
-  ctx.strokeStyle = '#819caf';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(0,0,256,256);
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.repeat.set(18,18);
-  map.anisotropy = 8;
-  const ground = new T.Mesh(new T.PlaneGeometry(27,27),new T.MeshStandardMaterial({map,roughness:.77}));
-  ground.rotation.x = -Math.PI/2;
-  scene.add(ground);
   const canvasShadow = document.createElement('canvas');
   canvasShadow.width = canvasShadow.height = 96;
   const shadowCtx = canvasShadow.getContext('2d');
   const shadow = shadowCtx.createRadialGradient(48,48,12,48,48,47);
-  shadow.addColorStop(0,'#23445a77');
+  shadow.addColorStop(0,'#000000a0');
   shadow.addColorStop(1,'#0000');
   shadowCtx.fillStyle = shadow;
   shadowCtx.fillRect(0,0,96,96);
@@ -94,29 +110,42 @@ function floor(scene) {
 }
 
 export function makeCabinet(scene) {
+  makeRoom(scene);
   floor(scene);
-  scene.fog = new T.Fog(0xb8d5e8,25,60);
   const cabinet = new T.Group();
   cabinet.scale.setScalar(cabinetScale);
   scene.add(cabinet);
-  block(cabinet,[4.04,.44,.13],[0,.29,-1.37],enamel,.04);
+  block(cabinet,[4.04,.44,.13],[0,.29,-1.37],rose,.04);
   const opening = returnRamp.opening;
   const leftEdge = opening.center-opening.width/2, rightEdge = opening.center+opening.width/2;
   for (const [left,right] of [[-2.02,leftEdge],[rightEdge,2.02]]) {
-    block(cabinet,[right-left,.44,.13],[(left+right)/2,.29,1.37],enamel,.021);
+    block(cabinet,[right-left,.44,.13],[(left+right)/2,.29,1.37],rose,.021);
   }
-  for (const x of [-1.94,1.94]) block(cabinet,[.16,.44,2.62],[x,.29,0],enamel,.04);
+  for (const x of [-1.94,1.94]) block(cabinet,[.16,.44,2.62],[x,.29,0],rose,.04);
   block(cabinet,[.052,.37,1.20],[m.chute.edgeX,.29,.65],rubber,.007);
   block(cabinet,[1.10,.37,.052],[-1.31,.29,m.chute.edgeZ],rubber,.007);
   block(cabinet,[4.06,.12,2.86],[0,.10,0],graphite,.038);
   block(cabinet,[3.99,.09,.16],[0,.53,1.30],metal,.025);
-  block(cabinet,[3.56,.027,.022],[0,.425,1.445],trim,.006);
+  block(cabinet,[3.56,.027,.022],[0,.425,1.445],ledStrip,.006);
   block(cabinet,[3.99,.09,.16],[0,.53,-1.30],metal,.025);
   for (const x of [-1.94,1.94]) block(cabinet,[.13,.09,2.54],[x,.53,0],metal,.023);
   for (const z of [-1.29,1.29]) block(cabinet,[4.04,.28,.18],[0,3.23,z],enamel,.05);
   for (const x of [-1.93,1.93]) block(cabinet,[.18,.28,2.5],[x,3.23,0],enamel,.05);
   block(cabinet,[3.89,.203,.06],[0,3.235,1.385],enamel,.018);
-  sign(cabinet,'CRANE STATION',[2.76,.17],[0,3.235,1.418],true);
+  marquee(cabinet,'인형뽑기',[1.5,.15],[0,3.235,1.418]);
+  // Topper sign with a ring of warm bulbs, as on a real machine.
+  block(cabinet,[2.86,.64,.22],[0,3.69,1.16],rose,.07);
+  block(cabinet,[2.7,.5,.03],[0,3.69,1.265],graphite,.02);
+  marquee(cabinet,'glasscola',[2.5,.38],[0,3.69,1.284]);
+  for (let i=0;i<24;i++) {
+    const t = i/24, along = t<.5 ? t*2 : (t-.5)*2;
+    const x = -1.32+2.64*along, y = t<.5 ? 3.955 : 3.425;
+    const bulb = new T.Mesh(new T.SphereGeometry(.024,10,8),new T.MeshBasicMaterial({color:0xffe6c8,toneMapped:false}));
+    bulb.position.set(x,y,1.285);
+    cabinet.add(bulb);
+    bulbs.push(bulb);
+  }
+  for (const x of [-1.35,1.35]) block(cabinet,[.07,.14,.12],[x,3.38,1.1],metal,.02);
   block(cabinet,[3.76,.035,.06],[0,3.063,1.25],lamp,.008);
   block(cabinet,[3.76,.035,.06],[0,3.063,-1.25],lamp,.008);
   const flap = new T.Group();
@@ -144,6 +173,7 @@ export function makeCabinet(scene) {
     }
     block(cabinet,[.076,.07,2.64],[x,3.018,0],metal,.012);
     block(cabinet,[.021,2.3,.019],[x*.979,1.8,-1.238],lamp,.004);
+    block(cabinet,[.024,2.36,.012],[x,1.82,1.324],ledStrip,.005);
     fastener(cabinet,x,3.23,1.421);
     fastener(cabinet,x,.46,1.432);
   }
@@ -159,11 +189,11 @@ export function makeCabinet(scene) {
   const front = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,paneHeight),glass);
   front.position.set(0,paneY,enclosure.frontZ);
   cabinet.add(front);
-  const back = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,paneHeight),new T.MeshStandardMaterial({color:0xd7e8f0,roughness:.62,metalness:.06,side:T.DoubleSide}));
+  const back = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,paneHeight),new T.MeshStandardMaterial({color:0xeee0de,roughness:.62,metalness:.06,side:T.DoubleSide}));
   back.position.set(0,paneY,enclosure.backZ);
   cabinet.add(back);
   const ceiling = new T.Mesh(new T.PlaneGeometry(2*enclosure.sideX,enclosure.frontZ-enclosure.backZ),
-    new T.MeshStandardMaterial({color:0xdce6ec,roughness:.7,side:T.BackSide}));
+    new T.MeshStandardMaterial({color:0xf1e6e2,roughness:.7,side:T.BackSide}));
   ceiling.rotation.x = -Math.PI/2;
   ceiling.position.set(0,enclosure.roofBottom,(enclosure.frontZ+enclosure.backZ)/2);
   cabinet.add(ceiling);
@@ -176,14 +206,14 @@ export function makeCabinet(scene) {
   }
   block(cabinet,returnRamp.size,returnRamp.center,graphite,.007).rotation.x=returnRamp.slope;
   for (const x of [opening.center-.57,opening.center+.57]) block(cabinet,[.052,.40,1.44],[x,.26,.77],graphite,.01);
-  scene.add(new T.HemisphereLight(0xf4fbff,0x869cb2,.73));
-  const key = new T.DirectionalLight(0xf8fcff,1.18);
+  scene.add(new T.HemisphereLight(0xfff3ea,0x3a3035,.5));
+  const key = new T.DirectionalLight(0xfff4ec,.8);
   key.position.set(3,7,5).multiplyScalar(clawScale);
   scene.add(key);
-  const interior = new T.PointLight(0xecfaff,3.9*cabinetScale**2,5*cabinetScale,2);
+  const interior = new T.PointLight(0xfff6ec,3.9*cabinetScale**2,5*cabinetScale,2);
   interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
   scene.add(interior);
-  const cabinetLight = new T.DirectionalLight(0xe8f8ff,1.38);
+  const cabinetLight = new T.DirectionalLight(0xfff4ea,1.38);
   cabinetLight.position.set(-1.05,3.08,.64).multiplyScalar(cabinetScale);
   cabinetLight.target.position.set(0,.63,0).multiplyScalar(cabinetScale);
   cabinetLight.castShadow = true;
@@ -195,3 +225,11 @@ export function makeCabinet(scene) {
   return flap;
 }
 
+
+// The topper bulbs chase slowly; with reduced motion they stay steadily lit.
+export function animateCabinet(time,still=false) {
+  bulbs.forEach((bulb,index)=>{
+    const on = still ? 1 : .55+.45*Math.max(0,Math.cos(time*2.2-index*.52));
+    bulb.material.color.setRGB(1,.9,.78).multiplyScalar(.55+.6*on);
+  });
+}
