@@ -35,9 +35,10 @@ export function makeJoystick(button) {
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.setClearColor(0,0);
   const scene=new T.Scene();
-  const camera=new T.OrthographicCamera(-1.42,1.42,1.02,-1.02,.1,20);
+  const halfHeight=1.17;
+  const camera=new T.OrthographicCamera(-1.42,1.42,halfHeight,-halfHeight,.1,20);
   camera.position.set(0,2.65,4.65);
-  camera.lookAt(0,.51,0);
+  camera.lookAt(0,.60,0);
 
   const reflector=new T.Scene();
   reflector.background=new T.Color(.42,.47,.52);
@@ -107,7 +108,7 @@ export function makeJoystick(button) {
   new ResizeObserver(()=>{
     const width=mount.clientWidth, height=mount.clientHeight;
     if (!width || !height) return;
-    camera.left=-1.02*width/height;
+    camera.left=-halfHeight*width/height;
     camera.right=-camera.left;
     camera.updateProjectionMatrix();
     renderer.setSize(width,height,false);
