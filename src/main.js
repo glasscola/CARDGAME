@@ -140,25 +140,13 @@ async function start() {
   const timer = document.querySelector('#timer');
   const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH,clawScale);
 
-  // Walking around the machine: left side, front, right side. The top and claw
-  // lenses toggle, and either arrow steps back out of them to the front.
-  const walk = [1,0,2];
   function showView(index) {
     view = index;
     for (const button of document.querySelectorAll('[data-view]')) {
       button.setAttribute('aria-pressed',String(Number(button.dataset.view)===index));
     }
-    const at = walk.indexOf(view);
-    for (const button of document.querySelectorAll('[data-turn]')) {
-      button.disabled = at>=0 && walk[at+Number(button.dataset.turn)]===undefined;
-    }
   }
-  const controls = connectInput({drop:begin,reset,
-    changeView:index => showView(index===view ? 0 : index),
-    turnView(direction) {
-      const at = walk.indexOf(view);
-      showView(at<0 ? 0 : walk[clamp(at+direction,0,walk.length-1)]);
-    }});
+  const controls = connectInput({drop:begin,reset,changeView:showView});
 
   function setStage(name) {
     stage = name;

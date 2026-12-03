@@ -22,14 +22,13 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #viewport{touch-action:none}
 
 /* Small smoked-acrylic fittings on the room's edges. */
-.views button,.service>button,.admin summary{display:grid;place-items:center;border:1px solid #ffffff1f;background:#1a1618b8;color:#e9ddd8;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .2s,color .2s,opacity .2s}
-.views button:hover:not(:disabled),.service>button:hover,.admin summary:hover{background:#2e2629d9;color:#fff}
-.turn{position:absolute;top:50%;width:40px;height:78px;margin-top:-39px;border-radius:12px}
-.turn-left{left:max(10px,env(safe-area-inset-left))}.turn-right{right:max(10px,env(safe-area-inset-right))}
-.turn:disabled{opacity:0;pointer-events:none}
-.lenses{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;display:flex;gap:8px}
-.lenses button,.service>button,.admin summary{width:42px;height:42px;border-radius:50%}
-.lenses button[aria-pressed=true]{background:var(--cream);color:var(--panel);border-color:var(--cream)}
+.service>button,.admin summary{display:grid;place-items:center;border:1px solid #ffffff1f;background:#1a1618b8;color:#e9ddd8;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .2s,color .2s,opacity .2s}
+.views button:hover:not([aria-pressed=true]),.service>button:hover,.admin summary:hover{background:#2e2629d9;color:#fff}
+.service>button,.admin summary{width:42px;height:42px;border-radius:50%}
+/* Labelled view switch along the bottom of the room, just above the console. */
+.views{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:3px;padding:4px;border-radius:24px;background:#1a1618c4;border:1px solid #ffffff1f;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.views button{min-width:54px;height:34px;padding:0 13px;border:0;border-radius:18px;background:none;backdrop-filter:none;font-size:.86rem;font-weight:600;white-space:nowrap}
+.views button[aria-pressed=true]{background:var(--cream);color:var(--panel)}
 .service{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;display:flex;gap:8px;align-items:flex-start}
 #rotate{font-size:.74rem;font-weight:700;white-space:nowrap}
 .admin{position:relative}
@@ -104,11 +103,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   #score,#timer{font-size:1.25rem}
   #drop{width:78px;height:78px;border-width:6px}
   .sound{right:6px;bottom:6px;width:28px;height:28px}.sound svg{width:15px;height:15px}
-  .turn{width:34px;height:64px;margin-top:-32px}
-  .lenses button,.service>button,.admin summary{width:38px;height:38px}
+  .service>button,.admin summary{width:38px;height:38px}
+  .views{bottom:8px}.views button{min-width:0;height:32px;padding:0 10px;font-size:.8rem}
   /* Stack the fittings down the edges so the topper sign stays readable. */
-  .lenses,.service{flex-direction:column;top:max(10px,env(safe-area-inset-top))}.lenses{left:8px}.service{right:8px;align-items:flex-end}
-  .turn-left{left:8px}.turn-right{right:8px}
+  .service{flex-direction:column;top:max(10px,env(safe-area-inset-top));right:8px;align-items:flex-end}
   .admin-menu{top:0;right:46px}
 }
 
@@ -129,9 +127,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   #score,#timer{font-size:1.15rem}
   #drop{grid-area:side;align-self:end;justify-self:center;width:clamp(70px,11vw,88px);height:clamp(70px,11vw,88px);border-width:6px;margin-bottom:max(46px,calc(env(safe-area-inset-bottom) + 40px));z-index:1}
   .sound{position:static;grid-area:side;align-self:end;justify-self:center;margin-bottom:max(8px,env(safe-area-inset-bottom));width:30px;height:30px;z-index:1}
-  .turn{width:32px;height:58px;margin-top:-29px}
-  .lenses button,.service>button,.admin summary{width:36px;height:36px}
-  .lenses,.service{top:8px}.lenses{left:8px}.service{right:8px}
+  .service>button,.admin summary{width:36px;height:36px}
+  .service{top:8px;right:8px}
+  .views{bottom:8px}.views button{min-width:0;height:30px;padding:0 10px;font-size:.78rem}
 }
 
 /* Prize card and album: printed cards handed over the counter. */
