@@ -1,7 +1,6 @@
 import {Quaternion, Vector3} from 'three';
 
 const zAxis = new Vector3(0,0,1);
-const down = new Vector3(0,-1,0);
 const limit = (value,min,max)=>Math.min(max,Math.max(min,value));
 const axisNames = ['x','y','z'];
 
@@ -14,13 +13,14 @@ function createPressureSites() {
 export function createSoftPart(index,kind,piece,size,attachShape) {
   const ear = index===4 || index===7;
   const belly = index===0;
+  const head = index===1;
   const softness = kind==='teddy' ? 1 : kind==='bunny' ? .9 : .79;
   const base = new Vector3(...piece.at).multiplyScalar(size);
   const half = new Vector3(...piece.size).multiplyScalar(size);
   const rest = new Quaternion().setFromAxisAngle(zAxis,piece.roll ?? 0);
   const restInverse = rest.clone().invert();
-  const direction = ear ? 1 : -1;
-  const arm = new Vector3(0,half.y*.49*direction,0);
+  const direction = ear || head ? 1 : -1;
+  const arm = new Vector3(0,half.y*(head ? .76 : .49)*direction,0);
   const root = base.clone().sub(arm.clone().applyQuaternion(rest));
   const hinge = new Vector3(0,half.y*.18*direction,0);
   const position = new Vector3(), pointInPart = new Vector3(), normalInPart = new Vector3();
@@ -28,6 +28,7 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
   const evaluated=new Vector3(), normalized=new Vector3(), normalScratch=new Vector3();
   const orientation = new Quaternion(), inverse = new Quaternion(), poseInverse = new Quaternion();
   const target = new Vector3(), tipTarget = new Vector3(), value = new Vector3(), tipValue = new Vector3();
+  const velocity = new Vector3(), tipVelocity = new Vector3(), contactKick = new Vector3();
   const tipRotation = new Quaternion(), previousTip = new Quaternion();
   const sites = createPressureSites();
   const shapes = [];
@@ -53,13 +54,15 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
         addShape(factors,local,.095,false,surface);
       }
     });
+  } else if (head) {
+    addShape([.96,.96,.96],[0,0,0],1);
   } else {
     addShape([.98,.61,.98],[0,-direction*.33,0],.58);
     addShape([.86,.54,.86],[0,direction*.39,0],.42,true);
   }
 
   const part = {
-    index,center:base.clone(),rotation:rest.clone(),
+    index,base,center:base.clone(),rotation:rest.clone(),
     previousCenter:base.clone(),previousRotation:rest.clone(),
     shapes,version:0,
     sample(shape,impulse,contact,normal,dt) {
@@ -85,21 +88,23 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
           site.point.copy(normalized);
           site.normal.copy(normalInPart);
           site.target=depth;
+          if (load>5) site.depth=Math.max(site.depth,depth*.64);
         }
         return;
       }
       const reach = limit(pointInPart.y*direction/half.y,-1,1);
-      axis.set(0,direction,0).cross(normalInPart).negate();
+      contactKick.copy(pointInPart).add(arm).divideScalar(half.y).clampLength(0,1.5);
+      axis.crossVectors(contactKick,normalInPart).negate();
       if (load>force) {
         force=load;
-        target.copy(axis).multiplyScalar(Math.min(ear ? .79 : .47,load*.22)*limit(.47+reach*.40,.14,1));
+        target.copy(axis).multiplyScalar(Math.min(head ? .19 : ear ? .67 : .39,load*.19)*limit(.57+reach*.29,.24,1));
       }
       if (shape.distal && load>tipForce) {
         tipForce=load;
         tipTarget.copy(axis).multiplyScalar(Math.min(ear && kind==='bunny' ? 1.03 : .67,load*.29)*limit(.33+.72*reach,.19,1));
       }
     },
-    advance(dt,rotation,airborne=false) {
+    advance(dt,rotation,apparentGravity,neck) {
       part.previousCenter.copy(part.center);
       part.previousRotation.copy(part.rotation);
       if (belly) {
@@ -109,27 +114,35 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
           if (site.depth<.004) site.depth=0;
         }
       } else {
-        if (airborne && rotation) {
+        if (rotation && apparentGravity) {
           inverse.copy(rotation).multiply(rest).invert();
-          gravity.copy(down).applyQuaternion(inverse);
+          gravity.copy(apparentGravity).applyQuaternion(inverse);
           axis.set(0,direction,0).cross(gravity);
-          target.addScaledVector(axis,ear ? .12 : .23);
-          tipTarget.addScaledVector(axis,ear ? .22 : .28);
+          target.addScaledVector(axis,head ? .095 : ear ? .19 : .17);
+          tipTarget.addScaledVector(axis,head ? 0 : ear ? .29 : .15);
         }
-        value.lerp(target,1-Math.exp(-(force ? 18 : 7)*dt));
-        tipValue.lerp(tipTarget,1-Math.exp(-(tipForce ? 14 : 5.5)*dt));
+        const stiffness = head ? 220 : ear ? 112 : 175;
+        velocity.addScaledVector(axis.copy(target).sub(value),stiffness*dt).multiplyScalar(Math.exp(-(head ? 23 : 16)*dt));
+        tipVelocity.addScaledVector(axis.copy(tipTarget).sub(tipValue),87*dt).multiplyScalar(Math.exp(-11*dt));
+        value.addScaledVector(velocity,dt).clampLength(0,head ? .20 : ear ? .57 : .37);
+        tipValue.addScaledVector(tipVelocity,dt).clampLength(0,ear ? .80 : .43);
         target.set(0,0,0); tipTarget.set(0,0,0); force=tipForce=0;
         const tilt = value.length();
         orientation.identity();
         if (tilt>.003) orientation.setFromAxisAngle(axis.copy(value).divideScalar(tilt),tilt);
         part.rotation.copy(rest).multiply(orientation);
         part.center.copy(arm).applyQuaternion(part.rotation).add(root);
+        if (ear && neck) {
+          part.center.sub(neck.base).applyQuaternion(neck.rotation).add(neck.center);
+          part.rotation.premultiply(neck.rotation);
+        }
         const curl = tipValue.length();
         tipRotation.identity();
         if (curl>.004) tipRotation.setFromAxisAngle(axis.copy(tipValue).divideScalar(curl),curl);
       }
 
-      const active = belly ? sites.some(site=>site.depth>.009) : value.lengthSq()>.00007 || tipValue.lengthSq()>.00008;
+      const active = belly ? sites.some(site=>site.depth>.009) :
+        value.lengthSq()>.00007 || tipValue.lengthSq()>.00008 || part.center.distanceToSquared(base)>.000001;
       if (++renderTick%3!==0 || (!active && !deforming)) return;
       deforming = active;
       if (!active) {

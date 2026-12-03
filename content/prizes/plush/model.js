@@ -75,7 +75,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     for (const mesh of meshes) part.attach(mesh);
     if (compact) {
       compactFabric(part,pileMaterial,showPile);
-      if (index===0) part.children[0].castShadow=true;
+      if (index<=1) part.children[0].castShadow=true;
     }
     flexible.set(index,part);
     surfaceUpdates.set(index,createDeformableSurface(part));
@@ -152,13 +152,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     attachments[0].push(seam);
   }
   attachments.forEach((meshes,index)=>{ if (index!==1 && pieces[index].visible!==false && meshes.length) makePart(index,meshes); });
-  if (compact) {
-    const head=new T.Group();
-    for(const mesh of [...group.children]) if (!mesh.isGroup) head.attach(mesh);
-    group.add(head);
-    compactFabric(head,pileMaterial,showPile);
-    head.children[0].castShadow=true;
-  }
+  makePart(1,group.children.filter(mesh=>!mesh.isGroup).concat(attachments[1].filter(mesh=>mesh.isGroup)));
   group.userData.updateFlex = (part,alpha) => {
     const mesh = flexible.get(part.index);
     mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
