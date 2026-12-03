@@ -3,6 +3,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {createRecovery} from './claw-recovery.js';
 import {createAlbum} from './album.js';
+import {connectOrientation} from './orientation.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
@@ -28,6 +29,7 @@ const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const roundTime = 30;
 const stock = document.querySelector('#prize-stock');
+connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
 
 async function start() {
   const viewport = document.querySelector('#viewport');
@@ -224,6 +226,7 @@ async function start() {
     for (let i=0;i<70;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.addPrizes(top.filter(lateTop));
     for (let i=0;i<128;i++) physics.step(anchor,length,clawProfile.open,false,false);
+    physics.settlePile(anchor,length,clawProfile.open);
     physics.clearLoadingSpills();
     for (const prize of physics.prizes) {
       prize.impactSpeed = 0;

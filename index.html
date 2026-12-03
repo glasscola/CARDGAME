@@ -1,15 +1,15 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#e9f2f8"><title>크레인 스테이션</title></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><meta name="theme-color" content="#e9f2f8"><title>크레인 스테이션</title></head>
 <body>
 <main class="arcade">
-  <header><div class="brand"><strong>CRANE STATION</strong><span id="prize-stock">봉제 인형</span></div><div class="header-actions"><button id="album-button" aria-haspopup="dialog">내 도감</button><button id="reset" disabled>배치 초기화</button></div></header>
+  <header><div class="brand"><strong>CRANE STATION</strong><span id="prize-stock">봉제 인형</span></div><div class="header-actions"><button id="rotate" type="button" hidden>가로 모드</button><button id="album-button" aria-haspopup="dialog">내 도감</button><button id="reset" disabled>배치 초기화</button></div></header>
   <section class="stage" aria-label="3D 크레인 기계">
     <div id="viewport"></div>
     <nav class="views" aria-label="카메라 시점"><button data-view="0" aria-pressed="true">정면</button><button data-view="1" aria-pressed="false">왼쪽</button><button data-view="2" aria-pressed="false">오른쪽</button><button data-view="3" aria-pressed="false">위</button><button data-view="4" aria-pressed="false">크레인</button></nav>
   </section>
   <section class="deck" aria-label="기계 조작대">
-    <span class="screw screw-left" aria-hidden="true"></span><span class="screw screw-right" aria-hidden="true"></span>
+    <span class="side-panel" aria-hidden="true"></span><span class="screw screw-left" aria-hidden="true"></span><span class="screw screw-right" aria-hidden="true"></span>
     <div class="stick-control">
       <button id="joystick" type="button" aria-label="조준 스틱. 누른 채 움직여 집게를 조준하세요." aria-describedby="stick-help" disabled>
         <span class="stick-hardware" aria-hidden="true"></span>
