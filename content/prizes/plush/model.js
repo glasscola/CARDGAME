@@ -5,6 +5,7 @@ import {createDeformableSurface} from './deformable-surface.js';
 import {detailsFor} from './trims.js';
 import {compactFabric} from './compact-fabric.js';
 import {addAnimalDetails} from './animal-details.js';
+import {cuteEye,blush,surface} from './face.js';
 
 const sphere = new T.SphereGeometry(1,20,14);
 const pointed = new T.ConeGeometry(1,2,24);
@@ -104,7 +105,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
       return mesh;
     });
     addAnimalDetails(design,colors,shells,attachments,(index,color,at,dimensions,roll)=>{
-      attachments[index].push(oval(group,cloth(color,.024),at,dimensions,roll));
+      attachments[index].push(oval(group,color?.isMaterial ? color : cloth(color,.024),at,dimensions,roll));
     });
     attachments.forEach((meshes,index)=>makePart(index,meshes));
     group.scale.setScalar(size);
@@ -150,13 +151,17 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     attachments[index].push(detail);
     return detail;
   });
+  const face=(material,at,dimensions,roll)=>oval(group,material,at,dimensions,roll);
+  const headAt=pieces[1].at, headSize=pieces[1].size;
+  const flatFace=['owl','penguin','captain'].includes(design.decoration);
   for (const side of [-1,1]) {
     if (design.decoration!=='frog') {
-      const head=pieces[1].size;
-      const eyeDepth=['owl','penguin','captain'].includes(design.decoration)
-        ? .207 : head[2]*Math.sqrt(1-(.093/head[0])**2-(.027/head[1])**2)+.006;
-      oval(group,thread,[side*.093,.264,eyeDepth],[.023,.032,.011],-side*.13);
+      const x=side*.098, y=.254;
+      const depth=flatFace ? .207 : surface(headAt,headSize,x,y-headAt[1],1,.004);
+      cuteEye(face,[x,y,depth],[.032,.039,.012],1,-side*.10);
     }
+    const cheekX=side*.150, cheekY=.192;
+    blush(face,[cheekX,cheekY,surface(headAt,headSize,cheekX,cheekY-headAt[1],1,.001)],[.040,.024,.010],side*.08);
     const bird=['penguin','captain','duck'].includes(design.decoration);
     const pad = oval(group,bird ? cloth(0xf2c17a,.024) : bib,[pieces[side<0 ? 3 : 6].at[0],-.365,bird ? .201 : .176],[.081,bird ? .062 : .091,.024],side*.16);
     embroiderPad(pad,colors.ribbon,kind);
