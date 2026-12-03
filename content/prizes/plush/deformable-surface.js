@@ -15,10 +15,10 @@ export function createDeformableSurface(part) {
   const from = new Vector3(), to = new Vector3();
   let previousPart = null, previousVersion = -1;
   return softPart=>{
-    if (previousPart===softPart && previousVersion===softPart.version) return;
+    if (previousPart===softPart && previousVersion===softPart.version) return false;
     previousPart=softPart;
     previousVersion=softPart.version;
-    if (previousVersion===0 && !surfaces[0]?.geometry) return;
+    if (previousVersion===0 && !surfaces[0]?.geometry) return false;
     for (const surface of surfaces) {
       if (!surface.geometry) {
         surface.geometry=surface.node.geometry.clone();
@@ -37,5 +37,6 @@ export function createDeformableSurface(part) {
       if (surface.node.isMesh) surface.geometry.computeVertexNormals();
       surface.geometry.computeBoundingSphere();
     }
+    return true;
   };
 }

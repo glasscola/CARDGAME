@@ -157,8 +157,8 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     const mesh = flexible.get(part.index);
     mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
     mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha);
-    surfaceUpdates.get(part.index)(part);
   };
+  group.userData.updateSurface = part => surfaceUpdates.get(part.index)(part);
   group.scale.setScalar(size);
   return group;
 }

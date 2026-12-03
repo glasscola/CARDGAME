@@ -13,12 +13,15 @@ const forceScale = clawScale*clawScale;
 // Match gravity to the cabinet scale, with a small increase for the desired drop feel.
 const gravity = 9.81*clawScale*1.08;
 const plushAirDamping = .18;
-const plushContactDamping = .46;
+const clothSettleTime = .75;
+const clothMotionSpeed = .10*clawScale;
+const quietBeforeSleep = .42;
 const up = new Vector3(0,1,0);
 
 export async function createPhysics() {
   await R.init();
   const world = new R.World({x:0,y:-gravity,z:0});
+  const contactEvents = new R.EventQueue(true);
   world.timestep = STEP;
   world.numSolverIterations = 12;
   world.maxCcdSubsteps = 10;
@@ -57,7 +60,6 @@ export async function createPhysics() {
   const prizes = [];
   const fingers = [];
   const flexibleColliders = new Map();
-  const plushColliders = new Set();
   const prizeByBody = new Map();
   let head;
   let anchorPrevious = new Vector3();
@@ -123,7 +125,6 @@ export async function createPhysics() {
     for (const item of prizes) if (item.active) discardPrize(item);
     prizes.length = 0;
     flexibleColliders.clear();
-    plushColliders.clear();
     prizeByBody.clear();
     createRig();
     anchorPrevious.set(0,railHeight,0);
@@ -141,7 +142,6 @@ export async function createPhysics() {
   function discardPrize(item) {
     for (const collider of item.colliders) {
       flexibleColliders.delete(collider.handle);
-      plushColliders.delete(collider.handle);
     }
     prizeByBody.delete(item.body.handle);
     world.removeRigidBody(item.body);
@@ -178,18 +178,19 @@ export async function createPhysics() {
           const radius = Math.min(half.x,half.y,half.z)*(index===0 ? .70 : .86);
           const shape = R.ColliderDesc.roundCuboid(half.x-radius,half.y-radius,half.z-radius,radius)
             .setTranslation(center.x,center.y,center.z).setRotation(rotation).setMass(mass*fraction)
-            .setFriction(plush[kind].friction*(ear ? .88 : 1));
+            .setFriction(plush[kind].friction*(ear ? .88 : 1))
+            .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(.65);
           const collider = world.createCollider(shape,body);
           colliders.push(collider);
-          plushColliders.add(collider.handle);
-          return {collider,radius};
+          return collider;
         };
         const part = createSoftPart(index,kind,piece,size,attach);
         flex.push(part);
         for (const shape of part.shapes) flexibleColliders.set(shape.collider.handle,{part,shape});
       }
-      const prize = {kind,variant,body,size,layer,flex,colliders,active:true,airborne:true,
-        gripMask:0,gripCount:0,slipSpeed:0,support:0,bearingTime:0,velocity:new Vector3(),apparentGravity:new Vector3()};
+      const prize = {kind,variant,body,size,layer,flex,colliders,active:true,
+        gripMask:0,gripCount:0,slipSpeed:0,moving:false,clothTime:0,quietTime:0,velocity:new Vector3(),apparentGravity:new Vector3()};
+      for (const part of flex) for (const shape of part.shapes) flexibleColliders.get(shape.collider.handle).prize=prize;
       prizes.push(prize);
       prizeByBody.set(body.handle,prize);
     }
@@ -230,8 +231,19 @@ export async function createPhysics() {
       head.applyTorqueImpulse(springImpulse.negate(),true);
       finger.joint.configureMotorPosition(angle,(holding ? gripStrength : 2.4)*forceScale,(holding ? .22 : .17)*forceScale);
     }
-    for (const item of prizes) if (item.active) item.velocity.copy(item.body.linvel());
-    world.step();
+    for (const item of prizes) {
+      if (!item.active) continue;
+      item.moving = false;
+      if (item.body.isSleeping()) {
+        item.velocity.set(0,0,0);
+        continue;
+      }
+      item.velocity.copy(item.body.linvel());
+      const spin = item.body.angvel();
+      item.moving = item.velocity.lengthSq()>clothMotionSpeed**2 || spin.x**2+spin.y**2+spin.z**2>.09;
+      item.quietTime = item.moving ? 0 : item.quietTime+STEP;
+    }
+    world.step(contactEvents);
     state.distance = anchor.distanceTo(resolveRopePoint());
     state.slack = length - state.distance;
     state.touching = false;
@@ -241,33 +253,29 @@ export async function createPhysics() {
     state.escape.set(0,0,0);
     for (const prize of prizes) prize.gripMask = prize.gripCount = prize.slipSpeed = 0;
     if (measureContact) measureRigContacts();
+    contactEvents.drainContactForceEvents(measureClothContact);
     for (const item of prizes) {
       if (!item.active) continue;
-      if (item.body.isSleeping()) {
-        // Keep the last loaded shape while the solver holds the pile asleep.
+      if (item.quietTime>=quietBeforeSleep && !item.gripCount && !item.body.isSleeping()) {
+        item.quietTime=0;
+        if (hasStableSupport(item)) item.body.sleep();
+      }
+      if (item.moving || item.gripCount) item.clothTime=clothSettleTime;
+      if (item.clothTime<=0) continue;
+      item.clothTime = Math.max(0,item.clothTime-STEP);
+      if (item.clothTime===0) {
         for (const part of item.flex) {
           part.previousCenter.copy(part.center);
           part.previousRotation.copy(part.rotation);
         }
         continue;
       }
-      const speed = item.body.linvel();
-      const load = item.body.mass()*gravity*STEP;
-      item.support = 0;
-      for (const part of item.flex) for (const shape of part.shapes) measureClothPressure(item,part,shape);
-      const supported = item.support>load*.24 || item.gripCount>0;
-      item.bearingTime = supported ? .025 : Math.max(0,item.bearingTime-STEP);
-      const airborne = item.bearingTime===0;
-      if (item.airborne!==airborne) {
-        item.airborne=airborne;
-        item.body.setLinearDamping(airborne ? plushAirDamping : plushContactDamping);
-      }
-      const rotation = item.body.rotation();
       // In the body's frame, a freely falling part has almost no apparent weight.
       // The first contact or a moving grip changes body velocity and loads the seams.
-      item.apparentGravity.subVectors(item.velocity,speed).divideScalar(gravity*STEP);
+      item.apparentGravity.subVectors(item.velocity,item.body.linvel()).divideScalar(gravity*STEP);
       item.apparentGravity.y -= 1;
-      item.apparentGravity.clampLength(0,airborne ? .65 : 3.6);
+      item.apparentGravity.clampLength(0,2.4);
+      const rotation = item.body.rotation();
       for (const part of item.flex) {
         part.advance(STEP,rotation,item.apparentGravity,item.flex[1]);
       }
@@ -280,7 +288,6 @@ export async function createPhysics() {
       world.contactPairsWith(collider, other => {
         const body = other.parent();
         if (body && (body.handle === head.handle || fingers.some(f=>f.body.handle===body.handle))) return;
-        const part = flexibleColliders.get(other.handle);
         const material = materials.get(other.handle);
         const prize = body && prizeByBody.get(body.handle);
         world.contactPair(collider,other,(manifold,flipped) => {
@@ -316,8 +323,6 @@ export async function createPhysics() {
                   prize.slipSpeed = Math.max(prize.slipSpeed,delta.length());
                 }
               }
-              if (part) part.part.sample(part.shape,impulse,flipped ? manifold.localContactPoint1(i) : manifold.localContactPoint2(i),
-                flipped ? manifold.localNormal1() : manifold.localNormal2(),STEP);
             }
           }
         });
@@ -342,26 +347,54 @@ export async function createPhysics() {
     }
   }
 
-  function measureClothPressure(item,part,shape) {
-    const collider = shape.collider;
-    world.contactPairsWith(collider,other=>{
-      const stacked = plushColliders.has(other.handle);
-      if (!stacked && !materials.has(other.handle)) return;
-      world.contactPair(collider,other,(manifold,flipped)=>{
-        const normal = flipped ? manifold.localNormal2() : manifold.localNormal1();
-        const upward = Math.max(0,manifold.normal().y*(flipped ? 1 : -1));
-        for (let i=0;i<manifold.numContacts();i++) {
-          if (manifold.contactDist(i)>.006) continue;
-          const impulse = manifold.contactImpulse(i);
-          item.support += impulse*upward;
-          const contact = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
-          part.sample(shape,impulse*(stacked ? .89 : .61),contact,normal,STEP);
-        }
+  function hasStableSupport(item) {
+    const required=item.body.mass()*gravity*STEP*.45;
+    let support=0;
+    for (const collider of item.colliders) {
+      world.contactPairsWith(collider,other=>{
+        if (support>=required || other.parent()?.handle===item.body.handle) return;
+        const neighbor=flexibleColliders.get(other.handle)?.prize;
+        if ((!neighbor && !materials.has(other.handle)) || neighbor?.moving) return;
+        world.contactPair(collider,other,(manifold,flipped)=>{
+          const upward=manifold.normal().y*(flipped ? 1 : -1);
+          if (upward<.35) return;
+          for (let i=0;i<manifold.numContacts();i++) {
+            if (manifold.contactDist(i)<=.006) support+=manifold.contactImpulse(i)*upward;
+          }
+        });
       });
+      if (support>=required) return true;
+    }
+    return false;
+  }
+
+  function measureClothContact(event) {
+    const handleA=event.collider1(), handleB=event.collider2();
+    const a=flexibleColliders.get(handleA), b=flexibleColliders.get(handleB);
+    if (!a && !b) return;
+    const machineContact = !a ? !materials.has(handleA) : !b && !materials.has(handleB);
+    if (!a?.prize.moving && !b?.prize.moving && !machineContact) return;
+    const colliderA=world.getCollider(handleA), colliderB=world.getCollider(handleB);
+    world.contactPair(colliderA,colliderB,(manifold,flipped)=>{
+      const first=flipped ? b : a, second=flipped ? a : b;
+      const attenuation=first && second ? .89 : machineContact ? 1 : .61;
+      for (let i=0;i<manifold.numContacts();i++) {
+        const impulse=manifold.contactImpulse(i)*attenuation;
+        if (impulse<.65*STEP || manifold.contactDist(i)>.006) continue;
+        if (first) {
+          first.prize.clothTime=clothSettleTime;
+          first.part.sample(first.shape,impulse,manifold.localContactPoint1(i),manifold.localNormal1(),STEP);
+        }
+        if (second) {
+          second.prize.clothTime=clothSettleTime;
+          second.part.sample(second.shape,impulse,manifold.localContactPoint2(i),manifold.localNormal2(),STEP);
+        }
+      }
     });
   }
 
   reset();
   resolveRopePoint();
-  return {world,prizes,fingers,get head(){return head;},state,reset,addPrizes,discardPrize,clearLoadingSpills,step};
+  return {world,prizes,fingers,get head(){return head;},state,reset,addPrizes,discardPrize,clearLoadingSpills,step,
+    free(){contactEvents.free();world.free();}};
 }

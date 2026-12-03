@@ -2,7 +2,6 @@ import {Quaternion, Vector3} from 'three';
 
 const zAxis = new Vector3(0,0,1);
 const limit = (value,min,max)=>Math.min(max,Math.max(min,value));
-const axisNames = ['x','y','z'];
 
 function createPressureSites() {
   return Array.from({length:4},()=>({
@@ -23,7 +22,7 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
   const arm = new Vector3(0,half.y*(head ? .76 : .49)*direction,0);
   const root = base.clone().sub(arm.clone().applyQuaternion(rest));
   const hinge = new Vector3(0,half.y*.18*direction,0);
-  const position = new Vector3(), pointInPart = new Vector3(), normalInPart = new Vector3();
+  const pointInPart = new Vector3(), normalInPart = new Vector3();
   const offset = new Vector3(), gravity = new Vector3(), axis = new Vector3();
   const evaluated=new Vector3(), normalized=new Vector3(), normalScratch=new Vector3();
   const orientation = new Quaternion(), inverse = new Quaternion(), poseInverse = new Quaternion();
@@ -35,25 +34,24 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
   let force = 0, tipForce = 0, renderTick = 0;
   let deforming = false, publishedPose = false;
 
-  function addShape(factors,local,massFraction,distal=false,outer=null) {
+  function addShape(factors,local,massFraction,distal=false) {
     const extent = half.clone().multiply(new Vector3(...factors));
     const original = new Vector3(...local).multiply(half);
     const center = original.clone().applyQuaternion(rest).add(base);
-    const {collider,radius} = attachShape(extent,center,rest,massFraction);
-    shapes.push({collider,radius,center,rotation:rest.clone(),original,extent,distal,outer});
+    const collider = attachShape(extent,center,rest,massFraction);
+    shapes.push({collider,center,rotation:rest,distal});
   }
 
   if (belly) {
     addShape([.79,.81,.73],[0,0,0],.43);
-    axisNames.forEach((coordinate,i)=>{
+    for (let i=0;i<3;i++) {
       for (const sign of [-1,1]) {
-        const factors=[.72,.72,.67], local=[0,0,0], surface=new Vector3();
+        const factors=[.72,.72,.67], local=[0,0,0];
         factors[i]=.52;
         local[i]=sign*.435;
-        surface[coordinate]=sign*.935;
-        addShape(factors,local,.095,false,surface);
+        addShape(factors,local,.095);
       }
-    });
+    }
   } else if (head) {
     addShape([.96,.96,.96],[0,0,0],1);
   } else {
@@ -149,27 +147,7 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
         for (const site of sites) site.depth=0;
         tipRotation.identity();
       }
-      for (const shape of shapes) {
-        if (belly && shape.outer) {
-          sculptBelly(shape.outer,evaluated);
-          offset.copy(evaluated).sub(shape.outer).multiply(half);
-          shape.center.copy(base).add(shape.original).addScaledVector(offset,.79);
-          evaluated.copy(shape.extent).addScalar(-shape.radius);
-          // Each surface sector recedes with its own pressure site.
-          for (const name of axisNames) if (shape.outer[name]) evaluated[name] += Math.sign(shape.outer[name])*offset[name]*.15;
-          evaluated.max({x:.007,y:.007,z:.007});
-          shape.collider.setHalfExtents(evaluated);
-        } else if (!belly) {
-          position.copy(shape.original);
-          if (shape.distal) bendPoint(position,position,1);
-          shape.center.copy(position).applyQuaternion(part.rotation).add(part.center);
-          shape.rotation.copy(part.rotation);
-          if (shape.distal) shape.rotation.multiply(tipRotation);
-          shape.collider.setRotationWrtParent(shape.rotation);
-        }
-        shape.collider.setTranslationWrtParent(shape.center);
-      }
-      const meshChanged=belly || previousTip.angleTo(tipRotation)>.009 || active!==publishedPose;
+      const meshChanged=!head && (belly || previousTip.angleTo(tipRotation)>.009 || active!==publishedPose);
       if (meshChanged) {
         previousTip.copy(tipRotation);
         part.version++;
