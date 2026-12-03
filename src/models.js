@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {machine as m,cabinetScale,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale,clawScale,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
 
 export const metal = new T.MeshStandardMaterial({color:0xadb6b6,metalness:.88,roughness:.29});
 const enamel = new T.MeshStandardMaterial({color:0xf5fbff,metalness:.08,roughness:.34});
@@ -178,7 +178,7 @@ export function makeCabinet(scene) {
   for (const x of [opening.center-.57,opening.center+.57]) block(cabinet,[.052,.40,1.44],[x,.26,.77],graphite,.01);
   scene.add(new T.HemisphereLight(0xf4fbff,0xa3b8cf,1.24));
   const key = new T.DirectionalLight(0xf8fcff,1.18);
-  key.position.set(3,7,5);
+  key.position.set(3,7,5).multiplyScalar(clawScale);
   scene.add(key);
   const interior = new T.PointLight(0xecfaff,6.6*cabinetScale**2,5*cabinetScale,2);
   interior.position.set(0,2.98,.45).multiplyScalar(cabinetScale);
@@ -188,7 +188,7 @@ export function makeCabinet(scene) {
   cabinetLight.target.position.set(0,.63,0).multiplyScalar(cabinetScale);
   cabinetLight.castShadow = true;
   cabinetLight.shadow.mapSize.set(768,768);
-  Object.assign(cabinetLight.shadow.camera,{left:-3.35,right:3.35,top:2.35,bottom:-2.35,near:.25,far:6.8});
+  Object.assign(cabinetLight.shadow.camera,{left:-3.35*clawScale,right:3.35*clawScale,top:2.35*clawScale,bottom:-2.35*clawScale,near:.25,far:6.8*clawScale});
   cabinetLight.shadow.normalBias = .025;
   cabinetLight.shadow.bias = -.0003;
   scene.add(cabinetLight,cabinetLight.target);

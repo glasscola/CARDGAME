@@ -27,13 +27,13 @@ function segment(mesh,a,b) {
   mesh.quaternion.setFromUnitVectors(up,along.normalize());
 }
 
-export function makeClaw(scene) {
+export function makeClaw(scene,scale=1) {
   const rail = new T.Group();
   const carriage = new T.Group();
   const spindle = new T.Group();
-  const hoist = flexibleTube(scene,metal,.009,20,8);
-  const powerCable = flexibleTube(scene,insulation,.0105,144,8);
-  const railCable = Array.from({length:16},()=>tube(scene,.017,1,[0,0,0],rubber,9));
+  const hoist = flexibleTube(scene,metal,.009*scale,20,8);
+  const powerCable = flexibleTube(scene,insulation,.0105*scale,144,8);
+  const railCable = Array.from({length:16},()=>tube(scene,.017*scale,1,[0,0,0],rubber,9));
   for (const z of [-.125,.125]) tube(rail,.027,3.73,[0,.035,z],chrome).rotation.z=Math.PI/2;
   for (const x of [-1.83,1.83]) {
     block(rail,[.13,.145,.39],[x,.018,0],metal,.018);
@@ -73,7 +73,7 @@ export function makeClaw(scene) {
   block(spindle,[.083,.028,.038],[-.110,.042,.040],zinc,.006);
   block(slider,[.085,.026,.038],[-.109,-.223,.040],zinc,.006);
   const definitions = profile.angles.map(fingerProfile);
-  const links = profile.angles.map(()=>block(scene,[.035,1,.046],[0,0,0],cobalt,.008));
+  const links = profile.angles.map(()=>block(scene,[.035*scale,1,.046*scale],[0,0,0],cobalt,.008));
 
   const fingers = definitions.map(({points,axis}) => {
     const root = new T.Group();
@@ -87,6 +87,7 @@ export function makeClaw(scene) {
     cap.position.copy(end);
     cap.quaternion.setFromUnitVectors(up,new T.Vector3().copy(end).sub(before).normalize());
     root.add(cap);
+    root.scale.setScalar(scale);
     scene.add(root);
     return root;
   });
@@ -98,16 +99,16 @@ export function makeClaw(scene) {
     const span = anchor.distanceTo(attachment);
     const excess = Math.max(0,length-span);
     const droop = Math.min(.32,Math.sqrt(excess*Math.max(.1,span)*.48));
-    drum.rotation.y = length/.046;
+    drum.rotation.y = length/(.046*scale);
     hoist((t,out)=>{
       out.copy(anchor).lerp(attachment,t);
       out.x -= droop*Math.sin(Math.PI*t);
     });
-    powerStart.set(.15,-.042,.042).add(anchor);
-    powerEnd.set(.15,.149,.065).applyQuaternion(spindle.quaternion).add(spindle.position);
-    const extension = T.MathUtils.clamp((span-.17)/2.9,0,1);
-    const loop = .055+.155*(1-extension)+.43*droop;
-    const coilRadius = .032-.014*extension;
+    powerStart.set(.15,-.042,.042).multiplyScalar(scale).add(anchor);
+    powerEnd.set(.15,.149,.065).multiplyScalar(scale).applyQuaternion(spindle.quaternion).add(spindle.position);
+    const extension = T.MathUtils.clamp((span/scale-.17)/2.9,0,1);
+    const loop = (.055+.155*(1-extension))*scale+.43*droop;
+    const coilRadius = (.032-.014*extension)*scale;
     powerCable((t,out)=>{
       const wave = Math.sin(Math.PI*t);
       const endFade = Math.min(1,t*10,(1-t)*10);
@@ -118,11 +119,11 @@ export function makeClaw(scene) {
       out.y -= .036*wave*(1-extension);
     });
     const fixedX = -rail.scale.x*1.80;
-    a.set(fixedX,anchor.y+.035,anchor.z-.23);
+    a.set(fixedX,anchor.y+.035*scale,anchor.z-.23*scale);
     railCable.forEach((line,i)=>{
       const t=(i+1)/railCable.length;
       const arc=Math.sin(Math.PI*t);
-      b.set(T.MathUtils.lerp(fixedX,anchor.x,t),anchor.y+.035-arc*(.09+.045*(anchor.x-fixedX)),anchor.z-.23+.06*t-.19*arc);
+      b.set(T.MathUtils.lerp(fixedX,anchor.x,t),anchor.y+.035*scale-arc*(.09*scale+.045*(anchor.x-fixedX)),anchor.z+(-.23+.06*t-.19*arc)*scale);
       segment(line,a,b);
       a.copy(b);
     });
@@ -144,11 +145,14 @@ export function makeClaw(scene) {
     fingers.forEach((finger,i)=>{
       const {points} = definitions[i];
       a.set(Math.cos(profile.angles[i])*.084,-.242+slider.position.y,Math.sin(profile.angles[i])*.084)
-        .applyQuaternion(spindle.quaternion).add(spindle.position);
-      b.copy(points[1]).multiplyScalar(.91).applyQuaternion(finger.quaternion).add(finger.position);
+        .multiplyScalar(scale).applyQuaternion(spindle.quaternion).add(spindle.position);
+      b.copy(points[1]).multiplyScalar(.91*scale).applyQuaternion(finger.quaternion).add(finger.position);
       segment(links[i],a,b);
     });
   }
+  rail.scale.setScalar(scale);
+  carriage.scale.setScalar(scale);
+  spindle.scale.setScalar(scale);
   scene.add(rail,carriage,spindle);
   return {rail,carriage,spindle,fingers,updateCable,updateLinkage};
 }

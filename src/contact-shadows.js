@@ -24,8 +24,10 @@ export function makeContactShadows(scene,count) {
   const axis = new T.Vector3(), direction = new T.Vector3();
   const orient = new T.Quaternion().setFromUnitVectors(normal,floorUp);
   return (prizes)=>{
-    prizes.forEach((prize,index)=>{
-      const {x,y,z} = prize.position, mesh = shadows[index];
+    shadows.forEach((mesh,index)=>{
+      const prize=prizes[index];
+      if (!prize) {mesh.visible=false;return;}
+      const {x,y,z} = prize.position;
       const overChute = x<machine.chute.edgeX*cabinetScale && z>machine.chute.edgeZ*cabinetScale;
       const height = Math.max(0,y-floorY-.18);
       mesh.visible = prize.visible && !overChute && height<.62;
