@@ -10,6 +10,7 @@ import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
 import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layout.js';
 import {makeClaw} from '../content/claws/three-finger.js';
+import {plush} from '../content/prizes/plush/catalog.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
 import {makeCabinet} from './models.js';
 import {connectInput} from './input.js';
@@ -199,7 +200,10 @@ async function start() {
     for (let i=0;i<66;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.addPrizes(floor.filter(prize=>prize.batch===1));
     for (let i=0;i<89;i++) physics.step(anchor,length,clawProfile.open,false,false);
-    physics.addPrizes(top);
+    const lateTop = prize=>prize.batch===1 || plush[prize.kind].special;
+    physics.addPrizes(top.filter(prize=>!lateTop(prize)));
+    for (let i=0;i<70;i++) physics.step(anchor,length,clawProfile.open,false,false);
+    physics.addPrizes(top.filter(lateTop));
     for (let i=0;i<128;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.clearLoadingSpills();
     for (const prize of physics.prizes) {
