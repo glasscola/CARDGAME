@@ -6,7 +6,7 @@ import {createAlbum} from './album.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
-import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
 import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layout.js';
 import {makeClaw} from '../content/claws/three-finger.js';
@@ -120,6 +120,7 @@ async function start() {
   const extentUp = new T.Vector3(), pieceRotation = new T.Quaternion();
   const vertical = new T.Vector3(0,1,0);
   let flapVelocity = 0;
+  const stuffingFrequency = 34, stuffingBounds = new T.Box3(), squashMatrix = new T.Matrix4();
   let clock = 0, slipUntil = 0;
   let grippedPrize = null, strongestGrip = 0;
   const velocity = new T.Vector3();
@@ -225,11 +226,12 @@ async function start() {
     for (let i=0;i<128;i++) physics.step(anchor,length,clawProfile.open,false,false);
     physics.clearLoadingSpills();
     for (const prize of physics.prizes) {
+      prize.impactSpeed = 0;
       const {kind,variant,size,layer,flex} = prize;
       const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01});
       scene.add(mesh);
       prizeMeshes.push(mesh);
-      prizeSnapshots.push(snapshot(mesh));
+      prizeSnapshots.push(Object.assign(snapshot(mesh),{squash:0,squashRate:0,footing:0}));
       for (const part of flex) deformableParts.push({prize,part,update:mesh.userData.updateSurface});
     }
     available=prizeMeshes.length;
@@ -400,6 +402,7 @@ async function start() {
     }
     physics.prizes.forEach((item,index) => {
       if (!item.active) return;
+      settleStuffing(prizeSnapshots[index],item);
       if (!item.delivery && clearedOpening(item)) {
         stock.textContent='인형 '+(--available)+'개';
         if (!started) {
@@ -425,6 +428,39 @@ async function start() {
         physics.discardPrize(item);
       }
     });
+  }
+
+  // Stuffing flattens on landing and springs back with a small overshoot.
+  // Compression grows with impact speed: about 12% for a fall out of a raised claw.
+  function settleStuffing(sample,item) {
+    if (item.impactSpeed) {
+      const speed = item.impactSpeed*metersPerUnit;
+      item.impactSpeed = 0;
+      if (Math.abs(sample.squash)<.02) {
+        stuffingBounds.setFromObject(sample.mesh);
+        sample.footing = sample.mesh.position.y-stuffingBounds.min.y;
+      }
+      sample.squashRate -= Math.min(.2,.075*speed)*stuffingFrequency;
+    }
+    if (!sample.squashRate && !sample.squash) return;
+    sample.squashRate -= (stuffingFrequency**2*sample.squash+2*.42*stuffingFrequency*sample.squashRate)*STEP;
+    sample.squash = clamp(sample.squash+sample.squashRate*STEP,-.18,.08);
+    if (Math.abs(sample.squash)<.001 && Math.abs(sample.squashRate)<.02) sample.squash = sample.squashRate = 0;
+  }
+
+  function applyStuffing(sample) {
+    const mesh = sample.mesh;
+    if (!sample.squash) {
+      mesh.matrixAutoUpdate = true;
+      return;
+    }
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.compose(mesh.position,mesh.quaternion,mesh.scale);
+    const floor = mesh.position.y-sample.footing, spread = 1-sample.squash*.5;
+    squashMatrix.makeScale(spread,1+sample.squash,spread);
+    squashMatrix.setPosition(mesh.position.x*(1-spread),floor*-sample.squash,mesh.position.z*(1-spread));
+    mesh.matrix.premultiply(squashMatrix);
+    mesh.matrixWorldNeedsUpdate = true;
   }
 
   function trackGrip() {
@@ -465,6 +501,7 @@ async function start() {
       if (!item.active) return;
       const sample = prizeSnapshots[index];
       interpolate(sample,item.body,alpha);
+      applyStuffing(sample);
       for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
     // Bound the expensive vertex and normal work when an entire pile moves.

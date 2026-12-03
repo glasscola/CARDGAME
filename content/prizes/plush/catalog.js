@@ -21,7 +21,50 @@ for (const kind of zooKinds) {
   if (design.shape) design.grounded=!uprightAnimals.has(design.shape);
 }
 
-export function plushProfile(kind) {
+// Plush heads are oversized relative to the body. The head and what hangs off it
+// (ears, snout, horns, trunk) grow together as one unit, so every face trim keeps
+// its place. Bodies that are mostly head stay as drawn.
+const headParts = new Set(['ear','snout','horn','eyeBump','trunk']);
+const uprightHead = 1.15, animalHead = 1.12;
+const fixedHeads = new Set(['shark','whale','crocodile','octopus']);
+const grown = new Map();
+
+export function headGrowth(kind) {
+  if (grown.has(kind)) return grown.get(kind);
+  const design = plush[kind];
+  const pieces = baseProfile(kind);
+  const scale = design.shape ? (fixedHeads.has(design.shape) ? 1 : animalHead) : uprightHead;
+  const [cx,cy,cz] = pieces[1].at, [a,b,c] = pieces[1].size;
+  const [bx,by,bz] = pieces[0].at;
+  const dx=bx-cx, dy=by-cy, dz=bz-cz;
+  // Grow from the far side of the head so it sinks into the body instead of
+  // standing taller: overall size, and so how the pile packs, stays the same.
+  const reach = -1/Math.hypot(dx/a,dy/b,dz/c);
+  const pivot = [cx+dx*reach,cy+dy*reach,cz+dz*reach];
+  const indices = new Set([1]);
+  pieces.forEach((piece,index)=>{
+    if (design.shape ? headParts.has(piece.role) : index>=4 && index%3===1) indices.add(index);
+  });
+  const growth = {scale,pivot,indices};
+  grown.set(kind,growth);
+  return growth;
+}
+
+const profiles = new Map();
+export function plushProfile(kind,{base=false}={}) {
+  if (base) return baseProfile(kind);
+  if (profiles.has(kind)) return profiles.get(kind);
+  const {scale,pivot,indices} = headGrowth(kind);
+  const pieces = baseProfile(kind).map((piece,index)=>!indices.has(index) || scale===1 ? piece : {
+    ...piece,
+    at:piece.at.map((value,axis)=>pivot[axis]+scale*(value-pivot[axis])),
+    size:piece.size.map(value=>value*scale)
+  });
+  profiles.set(kind,pieces);
+  return pieces;
+}
+
+function baseProfile(kind) {
   const design = plush[kind];
   if (design.shape) return animalShapes[design.shape];
   const pieces = [
