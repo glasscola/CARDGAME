@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {sideFacing} from './animal-shapes.js';
+import {cuteEye,blush,surface} from './face.js';
 
 const sides=[-1,1];
 const tau=2*Math.PI;
@@ -57,15 +58,19 @@ export function addAnimalDetails(design,palette,shells,attachments,addOval) {
   };
   const {position:head,scale:h}=shells[1];
   const profile=sideFacing.has(shape);
-  const dark=0x28232a;
-  if (shape!=='frog') {
-    for(const side of sides){
-      const x=head.x+(profile ? -h.x*.34 : side*h.x*.39),y=head.y+h.y*.18;
-      const z=head.z+(profile ? side : 1)*h.z*.875;
-      if(shape==='panda') addOval(1,inner,[x,y,z],[.049,.065,.024],side*.27);
-      addOval(1,dark,[x,y,z+(profile ? side : 1)*.014],[.015,.020,.009]);
-      addOval(1,0xf4e4d2,[x-.005,y+.008,z+(profile ? side : 1)*.021],[.0038,.004,.0038]);
+  const center=[head.x,head.y,head.z], extent=[h.x,h.y,h.z];
+  const onHead=(material,at,size,roll)=>addOval(1,material,at,size,roll);
+  const scale=Math.min(1.25,Math.max(.8,h.y/.14));
+  for(const side of sides){
+    const facing=profile ? side : 1;
+    if (shape!=='frog') {
+      const x=head.x+(profile ? -h.x*.36 : side*h.x*.40),y=head.y+h.y*.16;
+      const z=surface(center,extent,x-head.x,y-head.y,facing,.003);
+      if(shape==='panda') addOval(1,inner,[x,y,z-.008],[.052,.066,.022],side*.27);
+      cuteEye(onHead,[x,y,z+facing*.004],[.026*scale,.032*scale,.010],facing);
     }
+    const cx=head.x+(profile ? -h.x*.14 : side*h.x*.62),cy=head.y-h.y*(profile ? .28 : .12);
+    blush(onHead,[cx,cy,surface(center,extent,cx-head.x,cy-head.y,facing,.001)],[.036*scale,.021*scale,.009]);
   }
   const belly=['shark','whale','penguin','otter','panda','crocodile','duck','fox','lion'].includes(shape);
   if (belly) {
@@ -125,8 +130,9 @@ export function addAnimalDetails(design,palette,shells,attachments,addOval) {
   }
   if (shape==='frog') for (const i of [2,3]) {
     const at=shells[i].position;
-    addOval(i,bib,[at.x-.024,at.y+.012,at.z+Math.sign(at.z)*.034],[.034,.034,.021]);
-    addOval(i,dark,[at.x-.028,at.y+.008,at.z+Math.sign(at.z)*.050],[.014,.018,.008]);
+    const out=Math.sign(at.z);
+    addOval(i,bib,[at.x-.024,at.y+.012,at.z+out*.034],[.038,.038,.021]);
+    cuteEye((material,p,size,roll)=>addOval(i,material,p,size,roll),[at.x-.028,at.y+.010,at.z+out*.052],[.022,.026,.008],out);
   }
   if (shape==='hippo') for (const side of sides) {
     const at=shells[8].position;
