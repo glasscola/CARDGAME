@@ -12,7 +12,7 @@ export const clawProfile = {
   hingeY: -.255,
   bladeRadius: .028,
   padRadius: .044,
-  open: .29,
+  open: .50,
   closed: -.66,
   points: [[0,0],[.125,-.10],[.30,-.25],[.43,-.43],[.46,-.58],[.424,-.72],[.34,-.83]]
 };

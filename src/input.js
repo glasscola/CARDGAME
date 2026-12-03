@@ -6,12 +6,14 @@ export function connectInput({drop, reset, changeView}) {
   let startX = 0;
   let startY = 0;
   let travel = 36;
+  let touch = false;
 
   function move(x, y) {
     const distance = Math.hypot(x, y);
     const scale = Math.min(1, travel / (distance || 1));
     const deadZone = travel * .075;
-    const strength = Math.max(0, (Math.min(distance, travel) - deadZone) / (travel - deadZone));
+    const normalized = Math.max(0, (Math.min(distance, travel) - deadZone) / (travel - deadZone));
+    const strength = touch ? normalized*(.34+.66*normalized) : normalized;
     direction[0] = distance ? x / distance * strength : 0;
     direction[1] = distance ? y / distance * strength : 0;
     lever.style.transform = 'rotateX(' + (-y * scale / travel * 31) + 'deg) rotateZ(' + (x * scale / travel * 32) + 'deg)';
@@ -29,7 +31,8 @@ export function connectInput({drop, reset, changeView}) {
     if (pointer !== null || event.button !== 0) return;
     event.preventDefault();
     pointer = event.pointerId;
-    travel = stick.clientWidth * .30;
+    touch = event.pointerType==='touch';
+    travel = stick.clientWidth * (touch ? .37 : .30);
     startX = event.clientX;
     startY = event.clientY;
     stick.setPointerCapture(pointer);

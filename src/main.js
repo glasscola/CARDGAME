@@ -3,7 +3,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
-import {machine as m,cabinetScale as scale,railHeight,chute} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,railHeight,chute,returnRamp} from '../content/machines/bridge-box.js';
 import {makePlush} from '../content/prizes/plush/model.js';
 import {makeClaw} from '../content/claws/three-finger.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
@@ -16,6 +16,7 @@ const dropButton = document.querySelector('#drop');
 const resetButton = document.querySelector('#reset');
 const score = document.querySelector('#score');
 const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
+const slipMessage = '인형이 집게에서 미끄러지고 있어요';
 const audio = createMachineAudio(document.querySelector('#sound'));
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
@@ -41,12 +42,24 @@ async function start() {
   }
   document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
   const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45));
+  let resolution = Math.min(devicePixelRatio,1.45), frameAverage = 16.7, tuningTime = 0, shadowFrames = 0;
+  renderer.setPixelRatio(resolution);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = .98;
   viewport.append(renderer.domElement);
   const scene = new T.Scene();
   const environment = new RoomEnvironment();
+  const bars = new T.BoxGeometry(4.8,.035,.12);
+  const led = new T.MeshBasicMaterial({color:new T.Color(2.8,3.1,3.6)});
+  for (const z of [-1.63,1.63]) {
+    const reflection = new T.Mesh(bars,led);
+    reflection.position.set(0,3.35,z);
+    environment.add(reflection);
+  }
   const pmrem = new T.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(environment,.035).texture;
   environment.dispose();
@@ -65,7 +78,7 @@ async function start() {
     renderer.setSize(w,h,false);
   }).observe(viewport);
 
-  makeCabinet(scene);
+  const deliveryFlap = makeCabinet(scene);
   const claw = makeClaw(scene);
   claw.rail.scale.x = scale;
 
@@ -90,7 +103,8 @@ async function start() {
   const extentCenter = new T.Vector3(), extentUp = new T.Vector3();
   const extentRotation = new T.Quaternion(), pieceRotation = new T.Quaternion();
   const vertical = new T.Vector3(0,1,0), rollAxis = new T.Vector3(0,0,1);
-  let carryDuration = 0, hadContact = false;
+  let carryDuration = 0, flapVelocity = 0;
+  let clock = 0, nextImpact = 0, slipUntil = 0;
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
@@ -115,8 +129,9 @@ async function start() {
       snagTime = releaseStarted = reboundUntil = 0;
     }
     if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/1.65);
+    if (name==='aim') renderer.shadowMap.needsUpdate = true;
     status.textContent = messages[name];
-    dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active);
+    dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active || prize.delivery);
     controls.setEnabled(!dropButton.disabled);
   }
 
@@ -125,7 +140,7 @@ async function start() {
     audio.unlock();
     audio.click();
     dropButton.animate([{transform:'translateY(3px)'},{transform:'translateY(0)'}],{duration:160});
-    hadContact = false;
+    slipUntil = 0;
     blockedFor = 0;
     setStage('lower');
   }
@@ -148,6 +163,8 @@ async function start() {
     physics.reset();
     total = previousScore = 0;
     score.textContent = '0';
+    deliveryFlap.rotation.x = flapVelocity = 0;
+    renderer.shadowMap.needsUpdate = true;
     anchor.set(0,railHeight,0);
     velocity.set(0,0,0);
     inputView = null;
@@ -195,11 +212,10 @@ async function start() {
       const support = physics.state.support/STEP;
       const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065) && (support>1.4 || physics.head.linvel().y>-.18);
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
-      if (physics.state.hardContact && !hadContact) audio.touch();
-      hadContact = physics.state.hardContact;
       const pressure = clamp(physics.state.slack/.17,0,1);
       length = Math.min(MAX_LENGTH,length+STEP*lerp(1.04,.23,pressure));
       if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
+      else if (!obstructed && physics.state.contactCount===1 && physics.state.support>STEP*2) status.textContent = '집게발 하나가 먼저 닿았어요';
       if (blockedFor>.25 || length>=MAX_LENGTH || elapsed>MAX_LENGTH/1.04+1.25) setStage('close');
     } else if (stage === 'close' && elapsed>.64) {
       setStage('lift');
@@ -221,7 +237,8 @@ async function start() {
         wasSnagged = false;
       }
       const rebounding = elapsed<reboundUntil;
-      const message = rebounding ? '걸림이 풀려 집게가 흔들려요' : unhooking ? '걸린 집게를 풀고 있어요' : tugging ? '걸린 집게를 당기는 중' : messages.lift;
+      const message = rebounding ? '걸림이 풀려 집게가 흔들려요' : unhooking ? '걸린 집게를 풀고 있어요' :
+        tugging ? '걸린 집게를 당기는 중' : clock<slipUntil ? slipMessage : messages.lift;
       if (status.textContent!==message) status.textContent = message;
       if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
       else if (elapsed>travelTime+2.8) {
@@ -259,20 +276,44 @@ async function start() {
   }
 
   function step() {
+    clock += STEP;
     cache();
     updateWinch();
     const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
     let angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
     const grip = stage==='close' ? 5.35 : stage==='lift' ? lerp(5.35,3.8,ease(clamp((startingLength-length-.22)/.7,0,1))) : 3.8;
     if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
-    physics.step(anchor,length,angle,holding,stage!=='aim' && stage!=='settle',stage==='lift',grip);
+    const lastGrip = physics.state.gripping;
+    const activeRound = stage!=='aim';
+    physics.step(anchor,length,angle,holding,activeRound,stage==='lift',grip);
+    if (physics.state.material && physics.state.impact>.022 && clock>=nextImpact) {
+      audio.impact(physics.state.material,physics.state.impact);
+      nextImpact = clock+.085;
+    }
+    if ((stage==='lift' || stage==='carry') && !unhooking && clock>=slipUntil &&
+        lastGrip>=2 && physics.state.gripping<lastGrip && physics.state.slipSpeed>.18) slipUntil = clock+.30;
+    if (stage==='carry') {
+      const message = clock<slipUntil ? slipMessage : messages.carry;
+      if (status.textContent!==message) status.textContent = message;
+    }
     physics.prizes.forEach((item,index) => {
       if (!item.active) return;
-      if (clearedOpening(item)) {
+      if (!item.delivery && clearedOpening(item)) {
+        item.delivery = {started:clock,received:0};
+        score.textContent = String(++total);
+      }
+      if (!item.delivery) return;
+      const age = clock-item.delivery.started;
+      if (!item.delivery.received && item.body.translation().z>(returnRamp.opening.front-.24)*scale) {
+        item.delivery.received = clock;
+        flapVelocity = -3.3;
+        audio.impact('metal',.11);
         audio.prize();
+      }
+      if ((item.delivery.received && clock-item.delivery.received>.75) || age>3.8) {
+        if (!item.delivery.received) audio.prize();
         item.active = prizeMeshes[index].visible = false;
         physics.world.removeRigidBody(item.body);
-        score.textContent = String(++total);
       }
     });
   }
@@ -284,6 +325,11 @@ async function start() {
   }
 
   function draw(alpha,dt) {
+    if ((stage!=='aim' || physics.prizes.some(prize=>prize.delivery && prize.active)) &&
+        ++shadowFrames>=(resolution<1 ? 3 : 2)) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowFrames = 0;
+    }
     displayAnchor.copy(previousAnchor).lerp(anchor,alpha);
     claw.rail.position.set(0,railHeight,displayAnchor.z);
     claw.carriage.position.copy(displayAnchor);
@@ -304,6 +350,8 @@ async function start() {
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
     audio.update(stage,horizontalSpeed,physics.state.tension);
+    flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
+    deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     updateShadows(prizeMeshes);
     renderer.render(scene,camera);
   }
@@ -312,8 +360,23 @@ async function start() {
   resetButton.disabled = false;
   let last = performance.now(), accumulator = 0;
   renderer.setAnimationLoop(now => {
-    const dt = clamp((now-last)/1000,0,.075);
+    const frameMs = now-last;
+    const dt = clamp(frameMs/1000,0,.075);
     last = now;
+    if (frameMs>0 && frameMs<180 && !document.hidden) {
+      frameAverage += (frameMs-frameAverage)*.045;
+      tuningTime += dt;
+      if (tuningTime>2.5 && frameAverage>20.5 && resolution>.72) {
+        resolution = Math.max(.72,resolution*.86);
+        renderer.setPixelRatio(resolution);
+        if (resolution<=.74) {
+          for (const mesh of prizeMeshes) mesh.traverse(child=>{
+            if (child.name==='plush-pile') child.visible = false;
+          });
+        }
+        tuningTime = 0;
+      }
+    }
     accumulator += dt;
     while (accumulator >= STEP) {
       step();

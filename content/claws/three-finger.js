@@ -32,7 +32,9 @@ function coil(parent) {
     const a=t*Math.PI*20;
     points.push(new T.Vector3(-.118-.20*Math.sin(t*Math.PI)+.028*Math.cos(a),.13-.31*Math.sin(t*Math.PI)+.055*t,.083+.028*Math.sin(a)));
   }
-  parent.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),150,.008,5,false),sleeve));
+  const coil = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),150,.008,5,false),sleeve);
+  parent.add(coil);
+  return coil;
 }
 
 export function makeClaw(scene) {
@@ -47,7 +49,7 @@ export function makeClaw(scene) {
     for (const z of [-.125,.125]) tube(rail,.051,.045,[x,.035,z],black).rotation.z=Math.PI/2;
   }
 
-  block(carriage,[.37,.15,.36],[0,.057,0],black,.016);
+  block(carriage,[.37,.15,.30],[0,.057,-.032],black,.016);
   block(carriage,[.395,.022,.37],[0,.142,0],metal,.007);
   block(carriage,[.024,.12,.355],[-.187,.063,0],metal,.009);
   block(carriage,[.024,.12,.355],[.187,.063,0],metal,.009);
@@ -55,6 +57,14 @@ export function makeClaw(scene) {
     for (const z of [-.153,.153]) tube(carriage,.018,.015,[x,.157,z],chrome,12);
   }
   tube(carriage,.052,.031,[0,-.02,0],rubber);
+  const bracket = new T.Group(), drum = new T.Group();
+  bracket.position.set(0,.047,.132);
+  bracket.rotation.z = Math.PI/2;
+  carriage.add(bracket);
+  bracket.add(drum);
+  tube(drum,.045,.158,[0,0,0],rubber,18);
+  for (const y of [-.082,.082]) tube(drum,.060,.013,[0,y,0],chrome);
+  block(drum,[.028,.151,.014],[.046,0,0],zinc,.005);
 
   tube(spindle,.089,.265,[0,.055,0],chrome);
   tube(spindle,.106,.066,[0,.11,0],zinc);
@@ -65,7 +75,7 @@ export function makeClaw(scene) {
   tube(slider,.037,.181,[0,-.174,0],chrome);
   tube(slider,.088,.042,[0,-.241,0],chrome);
   tube(spindle,.027,.047,[0,.171,0],black);
-  coil(spindle);
+  const springSleeve = coil(spindle);
   const links = profile.angles.map(()=>block(scene,[.035,1,.046],[0,0,0],cobalt,.008));
 
   const fingers = profile.angles.map(angle => {
@@ -91,6 +101,9 @@ export function makeClaw(scene) {
     const span = anchor.distanceTo(attachment);
     const excess = Math.max(0,length-span);
     const droop = Math.min(.32,Math.sqrt(excess*Math.max(.1,span)*.48));
+    drum.rotation.y = length/.046;
+    springSleeve.scale.y = 1+Math.min(.28,excess*.90);
+    springSleeve.scale.x = 1+Math.min(.21,droop*.70);
     const sample = (out,t) => {
       out.copy(anchor).lerp(attachment,t);
       out.x -= droop*Math.sin(Math.PI*t);
