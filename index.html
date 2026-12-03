@@ -22,6 +22,16 @@
     <button id="sound" class="sound" type="button" aria-pressed="true">소리</button>
   </section>
 </main>
+<dialog id="prize-reveal" aria-labelledby="prize-title">
+  <h2 id="prize-title"></h2>
+  <img id="prize-image" width="860" height="860" alt="">
+  <div class="prize-actions">
+    <a id="prize-save" aria-disabled="true">이미지 저장</a>
+    <button id="prize-share" type="button" disabled>공유</button>
+    <form method="dialog"><button type="submit" autofocus>계속하기</button></form>
+  </div>
+  <p id="prize-message" role="status"></p>
+</dialog>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {plush,plushProfile} from './catalog.js';
-import {detailFabric} from './fabric-details.js';
+import {detailFabric,detailPointedEar,embroiderPad} from './fabric-details.js';
+import {createDeformableSurface} from './deformable-surface.js';
 
 const sphere = new T.SphereGeometry(1,20,14);
 const fabric = new Map();
@@ -48,12 +49,16 @@ export function makePlush(kind,variant,size) {
   const fur = cloth(colors.fur), inside = cloth(colors.inner), bib = cloth(colors.bib), bow = cloth(colors.ribbon);
   const pieces = plushProfile(kind);
   const flexible = new Map();
+  const surfaceUpdates = new Map();
+  const zAxis = new T.Vector3(0,0,1);
   function makePart(index,meshes) {
     const part = new T.Group();
     part.position.set(...pieces[index].at);
+    part.quaternion.setFromAxisAngle(zAxis,pieces[index].roll ?? 0);
     group.add(part);
     for (const mesh of meshes) part.attach(mesh);
     flexible.set(index,part);
+    surfaceUpdates.set(index,createDeformableSurface(part));
   }
   const attachments = pieces.map(()=>[]);
   for (const [index,piece] of pieces.entries()) {
@@ -65,23 +70,32 @@ export function makePlush(kind,variant,size) {
       ear.rotation.z = roll;
       group.add(ear);
       ear.castShadow = ear.receiveShadow = true;
+      detailPointedEar(ear,colors.fur);
       attachments[index].push(ear);
       attachments[index].push(oval(group,inside,[at[0],at[1]-.02,at[2]+.058],[.054,.071,.016],roll));
     } else {
       const shell = oval(group,fur,at,pieceSize,roll);
       shell.castShadow = shell.receiveShadow = true;
       attachments[index].push(shell);
-      if (index===0 || index===1 || index===4 || index===7) detailFabric(shell,colors.fur,index);
+      if (index===0 || index===1 || index===4 || index===7) detailFabric(shell,colors.fur,kind,index);
       if (index===4 || index===7) {
         const lining = oval(group,inside,[at[0],at[1]+.009,at[2]+pieceSize[2]*.78],[pieceSize[0]*.63,pieceSize[1]*.69,pieceSize[2]*.28],roll);
         attachments[index].push(lining);
       }
     }
+    if (index===4 || index===7) {
+      const side = index===4 ? -1 : 1;
+      const fold = oval(group,cloth(new T.Color(colors.fur).multiplyScalar(.78).getHex()),
+        [at[0]-side*.022,at[1]-pieceSize[1]*.60,at[2]+pieceSize[2]*.53],[pieceSize[0]*.75,.023,.021],roll);
+      attachments[index].push(fold);
+    }
   }
   attachments[0].push(oval(group,bib,[0,-.14,.153],[.175,.19,.043]));
   for (const side of [-1,1]) {
     oval(group,thread,[side*.093,.264,.175],[.023,.032,.011],-side*.13);
-    attachments[side<0 ? 3 : 6].push(oval(group,bib,[side*.151,-.365,.176],[.081,.091,.024],side*.16));
+    const pad = oval(group,bib,[side*.151,-.365,.176],[.081,.091,.024],side*.16);
+    embroiderPad(pad,colors.ribbon,kind);
+    attachments[side<0 ? 3 : 6].push(pad);
     oval(group,bow,[side*.065,.015,.151],[.083,.034,.025],side*.35);
     if (kind==='kitten') {
       for (const mark of [-1,1]) oval(group,thread,[side*.151,.188+mark*.015,.152],[.042,.0035,.005],side*mark*.13);
@@ -101,14 +115,11 @@ export function makePlush(kind,variant,size) {
     attachments[0].push(seam);
   }
   attachments.forEach((meshes,index)=>{ if (index!==1) makePart(index,meshes); });
-  const inverseRest = new T.Quaternion();
-  const zAxis = new T.Vector3(0,0,1);
   group.userData.updateFlex = (part,alpha) => {
     const mesh = flexible.get(part.index);
-    inverseRest.setFromAxisAngle(zAxis,-(pieces[part.index].roll ?? 0));
     mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
-    mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha).multiply(inverseRest);
-    mesh.scale.copy(part.previousScale).lerp(part.scale,alpha);
+    mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha);
+    surfaceUpdates.get(part.index)(part);
   };
   group.scale.setScalar(size);
   return group;

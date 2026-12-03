@@ -2,6 +2,7 @@ import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
 import {createRecovery} from './claw-recovery.js';
+import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
 import {machine as m,cabinetScale as scale,railHeight,chute,returnRamp} from '../content/machines/bridge-box.js';
@@ -65,6 +66,7 @@ async function start() {
   scene.environment = pmrem.fromScene(environment,.035).texture;
   environment.dispose();
   pmrem.dispose();
+  const prizeReveal = createPrizeReveal(createPortraitRenderer(renderer,scene.environment));
   const camera = new T.PerspectiveCamera(38,1,.05,45);
   const target = new T.Vector3(0,1.67*scale,0);
   const viewOffsets = m.views.map(view => new T.Vector3(...view).multiplyScalar(scale));
@@ -101,9 +103,8 @@ async function start() {
   const from = new T.Vector3();
   const carryTarget = new T.Vector3(chute.x,railHeight,chute.z);
   const carryDelta = new T.Vector3();
-  const extentCenter = new T.Vector3(), extentUp = new T.Vector3();
-  const extentRotation = new T.Quaternion(), pieceRotation = new T.Quaternion();
-  const vertical = new T.Vector3(0,1,0), rollAxis = new T.Vector3(0,0,1);
+  const extentUp = new T.Vector3(), pieceRotation = new T.Quaternion();
+  const vertical = new T.Vector3(0,1,0);
   let carryDuration = 0, flapVelocity = 0;
   let clock = 0, nextImpact = 0, slipUntil = 0;
   let grippedPrize = null, strongestGrip = 0;
@@ -168,6 +169,7 @@ async function start() {
 
   function reset() {
     physics.reset();
+    prizeReveal.reset();
     total = previousScore = 0;
     score.textContent = '0';
     deliveryFlap.rotation.x = flapVelocity = 0;
@@ -229,16 +231,20 @@ async function start() {
       setStage('lift');
     } else if (stage === 'lift') {
       const travelTime = (startingLength-HOME_LENGTH)/1.48;
-      const speed = lerp(.36,1.48,ease(clamp(elapsed/.24,0,1)));
+      const speed = Math.min(lerp(.36,1.48,ease(clamp(elapsed/.24,0,1))),.17+Math.sqrt(5.2*Math.max(0,length-HOME_LENGTH)));
       const resistance = physics.state.resistance/STEP;
       const rising = physics.head.linvel().y;
-      const loading = physics.state.tension>31 && rising<.24 && physics.state.distance>=HOME_LENGTH+.13;
+      const closeToRail = length<HOME_LENGTH+.23;
+      const roofContact = physics.state.roofLoad>STEP*2;
+      const wallLoad = physics.state.sideLoad/STEP;
+      const loading = physics.state.tension>31 && rising<.24 && physics.state.distance>=HOME_LENGTH+.13 && !roofContact;
       const tugging = loading && physics.state.touching && resistance>2.4;
       stalledFor = loading ? stalledFor+STEP : Math.max(0,stalledFor-2*STEP);
       snagTime = tugging ? snagTime+STEP : Math.max(0,snagTime-2*STEP);
       wasSnagged ||= snagTime>.075;
-      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.112));
-      length = Math.max(shortest,length-(tugging ? Math.min(speed,.56) : speed)*STEP);
+      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-(closeToRail ? .077 : .112)));
+      const reelSpeed = tugging ? Math.min(speed,.56) : wallLoad>6 ? Math.min(speed,.78) : speed;
+      length = Math.max(shortest,length-reelSpeed*STEP);
       if (!unhooking && (snagTime>.27 || stalledFor>.50)) {
         unhooking = true;
         releaseStarted = elapsed;
@@ -251,7 +257,10 @@ async function start() {
       const message = rebounding ? '걸림이 풀려 집게가 흔들려요' : unhooking ? '걸린 집게를 풀고 있어요' :
         tugging ? '걸린 집게를 당기는 중' : clock<slipUntil ? slipMessage : messages.lift;
       if (status.textContent!==message) status.textContent = message;
-      if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
+      if (roofContact && closeToRail) {
+        length = Math.min(HOME_LENGTH+.23,Math.max(length,physics.state.distance+.036));
+        setStage('recover');
+      } else if (length<=HOME_LENGTH+.001 && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
       else if (stalledFor>.88 || elapsed>travelTime+1.65) setStage('recover');
     } else if (stage === 'recover') {
       length = recovery.step(anchor,length,elapsed,physics.state.distance,STEP);
@@ -274,16 +283,12 @@ async function start() {
   function clearedOpening(item) {
     const p = item.body.translation();
     if (p.y>=chute.captureY || Math.abs(p.x-chute.x)>=chute.halfX || Math.abs(p.z-chute.z)>=chute.halfZ) return false;
-    extentRotation.copy(item.body.rotation());
-    return item.extent.every((piece,index) => {
-      const flex = item.flex.find(part=>part.index===index);
-      extentCenter.copy(flex?.center ?? piece.center).applyQuaternion(extentRotation).add(p);
-      if (flex) pieceRotation.copy(flex.rotation);
-      else pieceRotation.setFromAxisAngle(rollAxis,piece.roll);
-      pieceRotation.premultiply(extentRotation).invert();
-      extentUp.copy(vertical).applyQuaternion(pieceRotation).multiply(piece.size);
-      if (flex) extentUp.multiply(flex.scale);
-      return extentCenter.y+extentUp.length() < m.trayHeight*scale-.035;
+    return item.colliders.every(collider=>{
+      pieceRotation.copy(collider.rotation()).invert();
+      extentUp.copy(vertical).applyQuaternion(pieceRotation);
+      const half = collider.halfExtents();
+      const top = Math.abs(extentUp.x)*half.x+Math.abs(extentUp.y)*half.y+Math.abs(extentUp.z)*half.z+collider.roundRadius();
+      return collider.translation().y+top<m.trayHeight*scale-.025;
     });
   }
 
@@ -310,6 +315,7 @@ async function start() {
       if (!item.active) return;
       if (!item.delivery && clearedOpening(item)) {
         item.delivery = {started:clock,received:0};
+        prizeReveal.add(item.kind,item.variant);
         score.textContent = String(++total);
       }
       if (!item.delivery) return;
@@ -368,6 +374,7 @@ async function start() {
       interpolate(sample,item.body,alpha);
       for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
+    if (stage==='aim' && !physics.prizes.some(item=>item.active && item.delivery && !item.delivery.received)) prizeReveal.showNext();
     displayAttachment.set(0,.185,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
     claw.updateLinkage();

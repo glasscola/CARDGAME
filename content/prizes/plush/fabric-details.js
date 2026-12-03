@@ -1,40 +1,104 @@
 import * as T from 'three';
 
-const fibers = [];
-const stitches = [];
 const tau = 2*Math.PI;
-for (let i=0;i<190;i++) {
-  const y = 1-2*(i+.5)/190;
-  const r = Math.sqrt(1-y*y);
-  const theta = i*2.39996323;
-  const x = Math.cos(theta)*r, z = Math.sin(theta)*r;
-  const height = 1.027+(i%7)*.007;
-  fibers.push(x,y,z,x*height+z*.023,y*height+.022,z*height-x*.023);
-}
-for (let i=0;i<64;i++) {
-  const a=i*tau/64, b=a+.048;
-  for (const t of [a,b]) stitches.push(Math.cos(t)*1.009,Math.sin(t)*1.009,.034*Math.sin(4*t));
-}
-const makeGeometry = points => new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
-const fiberGeometry = makeGeometry(fibers), stitchGeometry = makeGeometry(stitches);
+const templates = new Map();
 const fabrics = new Map();
+const geometry = points => new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
 
-export function detailFabric(shell,color,index) {
+function directionalPile(kind,index) {
+  const key = kind+'-'+index;
+  if (templates.has(key)) return templates.get(key);
+  const ear = index===4 || index===7;
+  const count = ear ? 124 : index===1 ? 268 : index===0 ? 208 : 72;
+  const length = kind==='teddy' ? .062 : kind==='bunny' ? .043 : .034;
+  const fibers = [], root=new T.Vector3(), tangent=new T.Vector3(), tip=new T.Vector3();
+  const lay = new T.Vector3(kind==='kitten' ? .20 : .08,ear ? .9 : -.8,.22).normalize();
+  for (let i=0;i<count;i++) {
+    const y=1-2*(i+.5)/count, r=Math.sqrt(1-y*y);
+    const yaw=i*2.39996323+Math.sin(i*12.17)*.06;
+    root.set(Math.cos(yaw)*r,y,Math.sin(yaw)*r);
+    tangent.copy(lay).addScaledVector(root,-lay.dot(root)).normalize();
+    const strand = length*(.68+(i%11)*.065)*(ear ? .70+.25*Math.abs(y) : 1+.16*root.z);
+    tip.copy(root).multiplyScalar(1+strand*.45).addScaledVector(tangent,strand);
+    fibers.push(root.x,root.y,root.z,tip.x,tip.y,tip.z);
+  }
+  const result=geometry(fibers);
+  templates.set(key,result);
+  return result;
+}
+
+function seamGeometry() {
+  const points=[], stitches=[];
+  for(let i=0;i<=64;i++){
+    const t=tau*i/64;
+    points.push(new T.Vector3(Math.cos(t)*.997,Math.sin(t)*.997,.058*Math.sin(2*t)));
+  }
+  for(let i=0;i<62;i++){
+    const angle=tau*i/62;
+    for(const shift of [0,.060]){
+      const t=angle+shift;
+      stitches.push(Math.cos(t)*1.007,Math.sin(t)*1.007,.058*Math.sin(2*t)+.009);
+    }
+  }
+  return {
+    edge:new T.TubeGeometry(new T.CatmullRomCurve3(points),52,.012,4,false),
+    thread:geometry(stitches)
+  };
+}
+const seam=seamGeometry();
+const earFibers=[];
+for (let i=0;i<115;i++) {
+  const height=.022+.166*((i*31)%115)/114;
+  const angle=i*2.39996323;
+  const radius=.105*(1-height/.222);
+  const x=radius*Math.cos(angle), z=radius*Math.sin(angle);
+  earFibers.push(x,height-.111,z,x*1.08,height-.099,z*1.08);
+}
+const pointedPile=geometry(earFibers);
+
+function materials(color) {
   if (!fabrics.has(color)) {
-    const base = new T.Color(color);
+    const base=new T.Color(color);
     fabrics.set(color,{
-      pile:new T.LineBasicMaterial({color:base.clone().lerp(new T.Color(0xf5e5d4),.29),transparent:true,opacity:.43,depthWrite:false}),
-      seam:new T.LineBasicMaterial({color:base.clone().multiplyScalar(.66),transparent:true,opacity:.60,depthWrite:false})
+      pile:new T.LineBasicMaterial({color:base.clone().lerp(new T.Color(0xf5e5d4),.29),transparent:true,opacity:.52,depthWrite:false}),
+      edge:new T.MeshStandardMaterial({color:base.clone().multiplyScalar(.64),roughness:1}),
+      stitch:new T.LineBasicMaterial({color:base.clone().lerp(new T.Color(0xfbe1bf),.50)})
     });
   }
-  const {pile,seam} = fabrics.get(color);
-  const tufts = new T.LineSegments(fiberGeometry,pile);
-  tufts.name = 'plush-pile';
-  tufts.rotation.y = index*1.9;
+  return fabrics.get(color);
+}
+
+export function detailFabric(shell,color,kind,index) {
+  const {pile,edge,stitch}=materials(color);
+  const tufts=new T.LineSegments(directionalPile(kind,index),pile);
+  tufts.name='plush-pile';
   shell.add(tufts);
-  if (index!==0 && index!==1 && index!==4 && index!==7) return;
-  const line = new T.LineSegments(stitchGeometry,seam);
-  line.rotation.y = index===1 ? .58 : .37;
-  if (index>=4) line.scale.set(.94,.96,1);
-  shell.add(line);
+  if(index!==0 && index!==1 && index!==4 && index!==7) return;
+  const joined=new T.Group();
+  joined.rotation.y=index===1 ? .78 : index===0 ? 1.05 : .16;
+  if(index>=4) joined.scale.set(.97,.99,1);
+  joined.add(new T.Mesh(seam.edge,edge),new T.LineSegments(seam.thread,stitch));
+  shell.add(joined);
+}
+
+export function embroiderPad(pad,color,kind) {
+  const positions=[];
+  const circles = kind==='bunny' ? [[0,.10,.26],[-.32,.36,.10],[.32,.36,.10]] :
+    [[0,-.12,.27],[-.34,.37,.11],[0,.49,.11],[.34,.37,.11]];
+  for (const [x,y,r] of circles) {
+    for(let i=0;i<16;i++){
+      for(const offset of [0,.245]){
+        const t=tau*i/16+offset;
+        const px=x+r*Math.cos(t), py=y+r*Math.sin(t);
+        positions.push(px,py,Math.sqrt(1-px*px-py*py)+.018);
+      }
+    }
+  }
+  pad.add(new T.LineSegments(geometry(positions),materials(color).stitch));
+}
+
+export function detailPointedEar(ear,color) {
+  const strands=new T.LineSegments(pointedPile,materials(color).pile);
+  strands.name='plush-pile';
+  ear.add(strands);
 }
