@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
+import {createRecovery} from './claw-recovery.js';
 import {makeContactShadows} from './contact-shadows.js';
 import {createMachineAudio} from './audio.js';
 import {machine as m,cabinetScale as scale,railHeight,chute,returnRamp} from '../content/machines/bridge-box.js';
@@ -15,7 +16,7 @@ const status = document.querySelector('#status');
 const dropButton = document.querySelector('#drop');
 const resetButton = document.querySelector('#reset');
 const score = document.querySelector('#score');
-const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
+const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',recover:'집게의 걸림을 푸는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
 const slipMessage = '인형이 집게에서 미끄러지고 있어요';
 const audio = createMachineAudio(document.querySelector('#sound'));
 const {clamp,lerp} = T.MathUtils;
@@ -105,12 +106,14 @@ async function start() {
   const vertical = new T.Vector3(0,1,0), rollAxis = new T.Vector3(0,0,1);
   let carryDuration = 0, flapVelocity = 0;
   let clock = 0, nextImpact = 0, slipUntil = 0;
+  let grippedPrize = null, strongestGrip = 0;
   const velocity = new T.Vector3();
   const desired = new T.Vector3();
   let stage = 'aim', elapsed = 0, view = 0, inputView = null;
   let length = HOME_LENGTH, startingLength = length, blockedFor = 0, unhooking = false;
   let total = 0, previousScore = 0;
-  let snagTime = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
+  let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
+  const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH);
 
   const controls = connectInput({drop:begin,reset,changeView(index) {
     view = index;
@@ -126,8 +129,9 @@ async function start() {
     startingLength = length;
     if (name==='lift') {
       unhooking = wasSnagged = false;
-      snagTime = releaseStarted = reboundUntil = 0;
+      snagTime = stalledFor = releaseStarted = reboundUntil = 0;
     }
+    if (name==='recover') recovery.begin(anchor,length,physics.state.escape);
     if (name==='carry') carryDuration = Math.max(.28,1.5*from.distanceTo(carryTarget)/1.65);
     if (name==='aim') renderer.shadowMap.needsUpdate = true;
     status.textContent = messages[name];
@@ -141,7 +145,10 @@ async function start() {
     audio.click();
     dropButton.animate([{transform:'translateY(3px)'},{transform:'translateY(0)'}],{duration:160});
     slipUntil = 0;
+    grippedPrize = null;
+    strongestGrip = 0;
     blockedFor = 0;
+    recovery.reset();
     setStage('lower');
   }
 
@@ -208,27 +215,31 @@ async function start() {
     if (stage === 'lower') {
       velocity.multiplyScalar(Math.exp(-15*STEP));
       moveAnchor();
-      const multipleFeet = physics.state.contactCount > 1;
+      const multipleFeet = physics.state.bearingCount > 1;
       const support = physics.state.support/STEP;
       const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065) && (support>1.4 || physics.head.linvel().y>-.18);
       blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
-      const pressure = clamp(physics.state.slack/.17,0,1);
-      length = Math.min(MAX_LENGTH,length+STEP*lerp(1.04,.23,pressure));
+      const pressure = clamp(physics.state.slack/.145,0,1);
+      const payOut = obstructed ? (multipleFeet ? .025 : .16) : lerp(1.04,.29,pressure);
+      length = Math.min(MAX_LENGTH,length+STEP*payOut);
       if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
       else if (!obstructed && physics.state.contactCount===1 && physics.state.support>STEP*2) status.textContent = '집게발 하나가 먼저 닿았어요';
-      if (blockedFor>.25 || length>=MAX_LENGTH || elapsed>MAX_LENGTH/1.04+1.25) setStage('close');
+      if (blockedFor>(multipleFeet ? .19 : .30) || length>=MAX_LENGTH || elapsed>MAX_LENGTH/1.04+1.35) setStage('close');
     } else if (stage === 'close' && elapsed>.64) {
       setStage('lift');
     } else if (stage === 'lift') {
       const travelTime = (startingLength-HOME_LENGTH)/1.48;
       const speed = lerp(.36,1.48,ease(clamp(elapsed/.24,0,1)));
       const resistance = physics.state.resistance/STEP;
-      const tugging = physics.state.touching && physics.state.tension>32 && physics.head.linvel().y<.25 && resistance>3;
+      const rising = physics.head.linvel().y;
+      const loading = physics.state.tension>31 && rising<.24 && physics.state.distance>=HOME_LENGTH+.13;
+      const tugging = loading && physics.state.touching && resistance>2.4;
+      stalledFor = loading ? stalledFor+STEP : Math.max(0,stalledFor-2*STEP);
       snagTime = tugging ? snagTime+STEP : Math.max(0,snagTime-2*STEP);
       wasSnagged ||= snagTime>.075;
       const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-.112));
       length = Math.max(shortest,length-(tugging ? Math.min(speed,.56) : speed)*STEP);
-      if (!unhooking && (snagTime>.32 || (elapsed>travelTime+1.1 && length>HOME_LENGTH+.04))) {
+      if (!unhooking && (snagTime>.27 || stalledFor>.50)) {
         unhooking = true;
         releaseStarted = elapsed;
       }
@@ -241,10 +252,11 @@ async function start() {
         tugging ? '걸린 집게를 당기는 중' : clock<slipUntil ? slipMessage : messages.lift;
       if (status.textContent!==message) status.textContent = message;
       if (length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('carry');
-      else if (elapsed>travelTime+2.8) {
-        setStage('aim');
-        status.textContent = '집게가 걸렸어요. 스틱으로 움직이거나 배치를 초기화하세요';
-      }
+      else if (stalledFor>.88 || elapsed>travelTime+1.65) setStage('recover');
+    } else if (stage === 'recover') {
+      length = recovery.step(anchor,length,elapsed,physics.state.distance,STEP);
+      if (elapsed>.83 && length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14) setStage('settle');
+      else if (elapsed>3.35) setStage('recover');
     } else if (stage === 'carry') {
       const u = clamp(elapsed/carryDuration,0,1);
       anchor.copy(from).lerp(carryTarget,ease(u));
@@ -283,15 +295,13 @@ async function start() {
     let angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
     const grip = stage==='close' ? 5.35 : stage==='lift' ? lerp(5.35,3.8,ease(clamp((startingLength-length-.22)/.7,0,1))) : 3.8;
     if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
-    const lastGrip = physics.state.gripping;
     const activeRound = stage!=='aim';
-    physics.step(anchor,length,angle,holding,activeRound,stage==='lift',grip);
+    physics.step(anchor,length,angle,holding,activeRound,stage==='lift' || stage==='recover',grip);
     if (physics.state.material && physics.state.impact>.022 && clock>=nextImpact) {
       audio.impact(physics.state.material,physics.state.impact);
       nextImpact = clock+.085;
     }
-    if ((stage==='lift' || stage==='carry') && !unhooking && clock>=slipUntil &&
-        lastGrip>=2 && physics.state.gripping<lastGrip && physics.state.slipSpeed>.18) slipUntil = clock+.30;
+    if ((stage==='lift' || stage==='carry') && !unhooking) trackGrip();
     if (stage==='carry') {
       const message = clock<slipUntil ? slipMessage : messages.carry;
       if (status.textContent!==message) status.textContent = message;
@@ -316,6 +326,23 @@ async function start() {
         physics.world.removeRigidBody(item.body);
       }
     });
+  }
+
+  function trackGrip() {
+    if (grippedPrize) {
+      const {active,body,gripCount,slipSpeed} = grippedPrize;
+      const falling = active && body.linvel().y < -.25;
+      if (active && gripCount<strongestGrip && (slipSpeed>.19 || falling)) {
+        slipUntil = clock+.40;
+        strongestGrip = gripCount;
+      }
+      if (!active || gripCount===0) grippedPrize = null;
+    }
+    if (!grippedPrize) {
+      grippedPrize = physics.prizes.find(prize=>prize.active && prize.gripCount>=2 &&
+        prize.body.translation().y>m.trayHeight*scale+.33) ?? null;
+      strongestGrip = grippedPrize?.gripCount ?? 0;
+    }
   }
 
   function interpolate(sample,body,alpha) {
@@ -349,7 +376,7 @@ async function start() {
     camera.position.copy(cameraOffset).multiplyScalar(Math.max(1,.90/camera.aspect)).add(target);
     camera.lookAt(target);
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
-    audio.update(stage,horizontalSpeed,physics.state.tension);
+    audio.update(stage==='recover' ? 'lift' : stage,horizontalSpeed,physics.state.tension);
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     updateShadows(prizeMeshes);
