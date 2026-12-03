@@ -22,7 +22,9 @@ export function createDeformableSurface(part) {
     for (const surface of surfaces) {
       if (!surface.geometry) {
         surface.geometry=surface.node.geometry.clone();
+        if (surface.node.userData.ownedGeometry) surface.node.geometry.dispose();
         surface.node.geometry=surface.geometry;
+        surface.node.userData.ownedGeometry=true;
       }
       const position=surface.geometry.attributes.position;
       for(let i=0;i<position.count;i++){

@@ -5,12 +5,12 @@ const templates = new Map();
 const fabrics = new Map();
 const geometry = points => new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
 
-function directionalPile(kind,index) {
+function directionalPile(kind,index,fuzz) {
   const key = kind+'-'+index;
   if (templates.has(key)) return templates.get(key);
   const ear = index===4 || index===7;
   const count = ear ? 124 : index===1 ? 268 : index===0 ? 208 : 72;
-  const length = kind==='teddy' ? .062 : kind==='bunny' ? .043 : .034;
+  const length = fuzz;
   const fibers = [], root=new T.Vector3(), tangent=new T.Vector3(), tip=new T.Vector3();
   const lay = new T.Vector3(kind==='kitten' ? .20 : .08,ear ? .9 : -.8,.22).normalize();
   for (let i=0;i<count;i++) {
@@ -52,7 +52,7 @@ for (let i=0;i<115;i++) {
   const angle=i*2.39996323;
   const radius=.105*(1-height/.222);
   const x=radius*Math.cos(angle), z=radius*Math.sin(angle);
-  earFibers.push(x,height-.111,z,x*1.08,height-.099,z*1.08);
+  earFibers.push(x/.105,(height-.111)/.111,z/.105,x*1.08/.105,(height-.099)/.111,z*1.08/.105);
 }
 const pointedPile=geometry(earFibers);
 
@@ -68,9 +68,9 @@ function materials(color) {
   return fabrics.get(color);
 }
 
-export function detailFabric(shell,color,kind,index) {
+export function detailFabric(shell,color,kind,index,fuzz) {
   const {pile,edge,stitch}=materials(color);
-  const tufts=new T.LineSegments(directionalPile(kind,index),pile);
+  const tufts=new T.LineSegments(directionalPile(kind,index,fuzz),pile);
   tufts.name='plush-pile';
   shell.add(tufts);
   if(index!==0 && index!==1 && index!==4 && index!==7) return;
@@ -81,7 +81,12 @@ export function detailFabric(shell,color,kind,index) {
   shell.add(joined);
 }
 
+const welt = new T.TorusGeometry(.84,.022,5,32);
+
 export function embroiderPad(pad,color,kind) {
+  const binding = new T.Mesh(welt,materials(color).edge);
+  binding.position.z=.549;
+  pad.add(binding);
   const positions=[];
   const circles = kind==='bunny' ? [[0,.10,.26],[-.32,.36,.10],[.32,.36,.10]] :
     [[0,-.12,.27],[-.34,.37,.11],[0,.49,.11],[.34,.37,.11]];
@@ -94,7 +99,9 @@ export function embroiderPad(pad,color,kind) {
       }
     }
   }
-  pad.add(new T.LineSegments(geometry(positions),materials(color).stitch));
+  const embroidery = new T.LineSegments(geometry(positions),materials(color).stitch);
+  embroidery.userData.ownedGeometry=true;
+  pad.add(embroidery);
 }
 
 export function detailPointedEar(ear,color) {

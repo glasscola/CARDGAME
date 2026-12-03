@@ -1,11 +1,6 @@
 import * as T from 'three';
-import {makePlush} from '../content/prizes/plush/model.js';
-
-const names = {
-  teddy:['밤색 곰돌이','꿀빛 곰돌이','로즈 곰돌이'],
-  bunny:['라벤더 토끼','딸기 토끼','민트 토끼'],
-  kitten:['살구 고양이','라일락 고양이','크림 고양이']
-};
+import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
+import {plush} from '../content/prizes/plush/catalog.js';
 
 export function createPrizeReveal(renderPortrait) {
   const dialog=document.querySelector('#prize-reveal');
@@ -20,8 +15,12 @@ export function createPrizeReveal(renderPortrait) {
   function showNext() {
     if (dialog.open || queue.length===0) return;
     const prize=queue.shift();
-    const name=names[prize.kind][prize.variant];
-    heading.textContent=name+'를 뽑았어요!';
+    const design=plush[prize.kind];
+    const name=design.names[prize.variant] ?? design.names[0];
+    const last=name.charCodeAt(name.length-1);
+    const objectMark=(last-0xac00)%28===0 ? '를' : '을';
+    const title=name+objectMark+' 뽑았어요!';
+    heading.textContent=(design.special ? '스페셜 · ' : '')+title;
     picture.alt=name+' 정면 이미지';
     message.textContent='';
     picture.removeAttribute('src');
@@ -30,7 +29,7 @@ export function createPrizeReveal(renderPortrait) {
     share.disabled=true;
     const current=++request;
     dialog.showModal();
-    const card=createCard(prize,name,renderPortrait);
+    const card=createCard(prize,title,renderPortrait);
     card.toBlob(blob=>{
       if (current!==request || !dialog.open) return;
       if (!blob) {
@@ -85,7 +84,7 @@ export function createPrizeReveal(renderPortrait) {
   return {add(kind,variant){ queue.push({kind,variant}); }, showNext, reset(){queue.length=0;}};
 }
 
-function createCard(prize,name,renderPortrait) {
+function createCard(prize,title,renderPortrait) {
   const canvas=document.createElement('canvas');
   const ctx=canvas.getContext('2d');
   const size=canvas.width=canvas.height=860;
@@ -117,10 +116,10 @@ function createCard(prize,name,renderPortrait) {
   ctx.textAlign='center';
   ctx.font='700 27px "Malgun Gothic", sans-serif';
   ctx.fillStyle='#27546f';
-  ctx.fillText('CRANE STATION',430,104);
+  ctx.fillText(plush[prize.kind].special ? 'CRANE STATION · 스페셜' : 'CRANE STATION',430,104);
   ctx.font='800 43px "Malgun Gothic", sans-serif';
   ctx.fillStyle='#16384d';
-  ctx.fillText(name+'를 뽑았어요!',430,766,720);
+  ctx.fillText(title,430,766,720);
   return canvas;
 }
 
@@ -141,7 +140,14 @@ export function createPortraitRenderer(renderer,environment) {
   const models=new Map(), rendererSize=new T.Vector2();
   return ({kind,variant},useImage)=>{
     const id=kind+':'+variant;
-    if (!models.has(id)) models.set(id,makePlush(kind,variant,1.16));
+    if (!models.has(id)) {
+      if (models.size>=12) {
+        const first=models.keys().next().value;
+        disposePlush(models.get(first));
+        models.delete(first);
+      }
+      models.set(id,makePlush(kind,variant,1.16));
+    }
     const mesh=models.get(id);
     scene.add(mesh);
     renderer.getSize(rendererSize);
