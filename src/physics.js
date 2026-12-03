@@ -61,6 +61,7 @@ export async function createPhysics() {
   const prizeByBody = new Map();
   let head;
   let anchorPrevious = new Vector3();
+  let lengthPrevious = HOME_LENGTH;
   const ropePoint = new Vector3();
   const ropeDirection = new Vector3();
   const anchorVelocity = new Vector3();
@@ -74,7 +75,7 @@ export async function createPhysics() {
   function createRig() {
     const height = railHeight-HOME_LENGTH-ATTACH_Y;
     head = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,height,0)
-      .setCcdEnabled(true).setSoftCcdPrediction(.009).setLinearDamping(.36).setAngularDamping(1.4).setCanSleep(false)
+      .setCcdEnabled(true).setSoftCcdPrediction(.009).setLinearDamping(.04).setAngularDamping(.35).setCanSleep(false)
       .setAdditionalSolverIterations(6));
     const housing = [
       world.createCollider(R.ColliderDesc.capsule(.102*clawScale,.095*clawScale).setTranslation(0,.022*clawScale,0).setMass(.405*clawScale).setFriction(.36),head),
@@ -126,6 +127,7 @@ export async function createPhysics() {
     prizeByBody.clear();
     createRig();
     anchorPrevious.set(0,railHeight,0);
+    lengthPrevious = HOME_LENGTH;
     state.slack = 0;
     state.tension = 0;
     state.distance = HOME_LENGTH;
@@ -205,16 +207,19 @@ export async function createPhysics() {
     const extension = distance-length;
     anchorVelocity.copy(anchor).sub(anchorPrevious).divideScalar(STEP);
     anchorPrevious.copy(anchor);
+    // The winch pays line in and out on purpose; only the cable's own stretch is damped.
+    const reelRate = Math.max(-3*clawScale,Math.min(3*clawScale,(length-lengthPrevious)/STEP));
+    lengthPrevious = length;
     state.tension = 0;
     if (extension > 0) {
       ropeDirection.divideScalar(distance);
-      const separation = anchorVelocity.sub(head.velocityAtPoint(ropePoint)).dot(ropeDirection);
-      // The winch and cable yield under load. Their extension releases through
-      // the suspended bodies' momentum as soon as a snag lets go.
-      const stiffness = (lifting ? 470 : 1900)*loadScale;
-      const docking = lifting && length<HOME_LENGTH+.28;
-      const damping = (docking ? 17 : lifting ? 7.5 : 29)*impactScale;
-      state.tension = Math.max(0,Math.min((lifting ? 62 : 48)*clawScale*loadScale,extension*stiffness+separation*damping));
+      const stretchRate = anchorVelocity.sub(head.velocityAtPoint(ropePoint)).dot(ropeDirection)-reelRate;
+      // Steel cable barely stretches. Its damping is near critical for the claw
+      // plus a prize, so the hoist climbs steadily instead of bouncing on the line.
+      // The tension cap still lets a snag stall the winch and spring free.
+      const stiffness = 1900*loadScale;
+      const damping = (lifting ? 70 : 60)*impactScale;
+      state.tension = Math.max(0,Math.min((lifting ? 62 : 48)*clawScale*loadScale,extension*stiffness+stretchRate*damping));
       head.applyImpulseAtPoint(ropeDirection.multiplyScalar(state.tension*STEP),ropePoint,true);
     }
     inverseHead.copy(bodyRotation).invert();
