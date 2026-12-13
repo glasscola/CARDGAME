@@ -7,7 +7,8 @@ import {connectOrientation} from './orientation.js';
 import {connectPanel} from './panel.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
-import {softwareRendering as software} from './gpu.js';
+import {lite,softwareRendering as software} from './device.js';
+import {useMatteShading} from './matte.js';
 import {createMachineAudio} from './audio.js';
 import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
@@ -33,10 +34,7 @@ const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const roundTime = 30;
 const axes = ['x','z'];
-// Phones and tablets get the lighter fur and shadow settings. ?lite and ?full force either for testing.
 const params = new URLSearchParams(location.search);
-// Without graphics acceleration the lighter settings apply too.
-const lite = params.has('lite') || software || (!params.has('full') && matchMedia('(pointer: coarse)').matches);
 const debug = params.has('debug') ? createDebugPanel() : null;
 connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
 connectPanel();
@@ -62,11 +60,13 @@ async function start() {
   document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
   dropButton.addEventListener('pointerdown',audio.unlock);
   const renderer = new T.WebGLRenderer({alpha:true,antialias:!software,powerPreference:'high-performance'});
-  // Software rendering starts near 0.45 megapixels; a frame there takes about a quarter
-  // of the time it does at full resolution.
-  const maxResolution = software ? clamp(Math.sqrt(450000/(innerWidth*innerHeight)),.35,1) : Math.min(devicePixelRatio,1.45);
+  // Software rendering pays for every pixel. It starts near 0.6 megapixels and the tuner
+  // below aims for 30 fps instead of 60: as sharp as the CPU can keep up with.
+  const maxResolution = software ? Math.min(devicePixelRatio,1) : Math.min(devicePixelRatio,1.45);
   const minResolution = software ? .35 : .72;
-  let resolution = maxResolution, shadowFrames = 0;
+  const slowFrame = software ? 40 : 20.5, easyFrame = software ? 28 : 17.5, easyTime = software ? 5 : 10;
+  let resolution = software ? clamp(Math.sqrt(600000/(innerWidth*innerHeight)),minResolution,maxResolution) : maxResolution;
+  let shadowFrames = 0;
   const frameStats = {awake:0,shadow:false,calls:0};
   renderer.setPixelRatio(resolution);
   renderer.shadowMap.enabled = !software;
@@ -94,6 +94,8 @@ async function start() {
   const prizeReveal = createPrizeReveal(portraitRenderer);
   // Measurement hook: queue a prize card without winning one.
   if (debug) debug.totals.reveal = (kind,variant) => prizeReveal.add(kind,variant);
+  // Measurement hooks, left out of the JSON summary.
+  if (debug) Object.defineProperty(debug.totals,'scene',{value:scene});
   const camera = new T.PerspectiveCamera(38,1,.05,70);
   const target = new T.Vector3(0,1.8*scale,0);
   const focus = target.clone();
@@ -122,6 +124,7 @@ async function start() {
   claw.rail.scale.x = scale;
 
   const physics = await createPhysics();
+  if (debug) Object.defineProperty(debug.totals,'physics',{value:physics});
   const prizeMeshes = [];
   const deformableParts = [];
   let surfaceCursor = 0;
@@ -253,6 +256,7 @@ async function start() {
       prize.impactSpeed = 0;
       const {kind,variant,size,layer,flex} = prize;
       const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01,lite});
+      if (software) useMatteShading(mesh);
       scene.add(mesh);
       prizeMeshes.push(mesh);
       prizeSnapshots.push(Object.assign(snapshot(mesh),{squash:0,squashRate:0,footing:0}));
@@ -587,6 +591,7 @@ async function start() {
     frameStats.calls = renderer.info.render.calls;
   }
 
+  if (software) useMatteShading(scene);
   reset();
   showView(0);
   resetButton.disabled = false;
@@ -597,7 +602,8 @@ async function start() {
   // Judge the resolution over 2.5 s windows. A lower resolution is kept only when
   // it made frames faster: a screen capped at 30 Hz (a phone in low power mode) or a
   // busy CPU gains nothing from it, so the drop is undone and not tried again.
-  // After 10 s of comfortable frames the resolution climbs back one notch.
+  // After 10 s of comfortable frames (5 s in software mode, which aims for 30 fps)
+  // the resolution climbs one notch.
   let windowTime = 0, windowFrames = 0, windowMs = 0, goodTime = 0;
   let trial = null, dropLocked = false, raiseLocked = false, raised = false;
   function setResolution(value) {
@@ -621,7 +627,7 @@ async function start() {
       goodTime = 0;
       return;
     }
-    if (average>20.5) {
+    if (average>slowFrame) {
       goodTime = 0;
       if (raised) raiseLocked = true;
       raised = false;
@@ -631,8 +637,8 @@ async function start() {
       }
       return;
     }
-    goodTime = average<17.5 ? goodTime+2.5 : 0;
-    if (goodTime>=10 && !raiseLocked && resolution<maxResolution) {
+    goodTime = average<easyFrame ? goodTime+2.5 : 0;
+    if (goodTime>=easyTime && !raiseLocked && resolution<maxResolution) {
       setResolution(Math.min(maxResolution,resolution/.86));
       raised = true;
       goodTime = 0;

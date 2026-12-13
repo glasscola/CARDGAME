@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {makeRoom} from './room.js';
+import {mergeStatic} from './merge-static.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {machine as m,cabinetScale,clawScale,trayPanels,chuteGuards,returnRamp,enclosure} from '../content/machines/bridge-box.js';
 
@@ -13,7 +14,8 @@ const trim = new T.MeshStandardMaterial({color:0xc9a39a,metalness:.55,roughness:
 const tray = new T.MeshStandardMaterial({color:0xe6dcd8,roughness:.77});
 const lamp = new T.MeshBasicMaterial({color:0xfff0de});
 const ledStrip = new T.MeshBasicMaterial({color:0xf2c4c8});
-const bulbs = [];
+let bulbs = null;
+const bulbColor = new T.Color();
 const acrylic = new T.MeshPhysicalMaterial({color:0xaedff4,transparent:true,opacity:.29,depthWrite:false,roughness:.11,clearcoat:.85,metalness:.05});
 
 export function block(parent,size,position,material,radius=0) {
@@ -137,14 +139,16 @@ export function makeCabinet(scene,{shadowSize=768}={}) {
   block(cabinet,[2.86,.64,.22],[0,3.69,1.16],rose,.07);
   block(cabinet,[2.7,.5,.03],[0,3.69,1.265],graphite,.02);
   marquee(cabinet,'glasscola',[2.5,.38],[0,3.69,1.284]);
+  // One instanced mesh draws all 24 bulbs; each keeps its own brightness.
+  bulbs = new T.InstancedMesh(new T.SphereGeometry(.024,10,8),new T.MeshBasicMaterial({toneMapped:false}),24);
+  const place = new T.Matrix4();
   for (let i=0;i<24;i++) {
     const t = i/24, along = t<.5 ? t*2 : (t-.5)*2;
     const x = -1.32+2.64*along, y = t<.5 ? 3.955 : 3.425;
-    const bulb = new T.Mesh(new T.SphereGeometry(.024,10,8),new T.MeshBasicMaterial({color:0xffe6c8,toneMapped:false}));
-    bulb.position.set(x,y,1.285);
-    cabinet.add(bulb);
-    bulbs.push(bulb);
+    bulbs.setMatrixAt(i,place.makeTranslation(x,y,1.285));
+    bulbs.setColorAt(i,bulbColor.set(0xffe6c8));
   }
+  cabinet.add(bulbs);
   for (const x of [-1.35,1.35]) block(cabinet,[.07,.14,.12],[x,3.38,1.1],metal,.02);
   block(cabinet,[3.76,.035,.06],[0,3.063,1.25],lamp,.008);
   block(cabinet,[3.76,.035,.06],[0,3.063,-1.25],lamp,.008);
@@ -206,6 +210,7 @@ export function makeCabinet(scene,{shadowSize=768}={}) {
   }
   block(cabinet,returnRamp.size,returnRamp.center,graphite,.007).rotation.x=returnRamp.slope;
   for (const x of [opening.center-.57,opening.center+.57]) block(cabinet,[.052,.40,1.44],[x,.26,.77],graphite,.01);
+  mergeStatic(cabinet);
   scene.add(new T.HemisphereLight(0xfff3ea,0x3a3035,.5));
   const key = new T.DirectionalLight(0xfff4ec,.8);
   key.position.set(3,7,5).multiplyScalar(clawScale);
@@ -228,8 +233,9 @@ export function makeCabinet(scene,{shadowSize=768}={}) {
 
 // The topper bulbs chase slowly; with reduced motion they stay steadily lit.
 export function animateCabinet(time,still=false) {
-  bulbs.forEach((bulb,index)=>{
+  for (let index=0;index<24;index++) {
     const on = still ? 1 : .55+.45*Math.max(0,Math.cos(time*2.2-index*.52));
-    bulb.material.color.setRGB(1,.9,.78).multiplyScalar(.55+.6*on);
-  });
+    bulbs.setColorAt(index,bulbColor.setRGB(1,.9,.78).multiplyScalar(.55+.6*on));
+  }
+  bulbs.instanceColor.needsUpdate = true;
 }

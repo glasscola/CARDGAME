@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {cabinetScale} from '../content/machines/bridge-box.js';
+import {mergeStatic} from './merge-static.js';
 
 // A quiet 인형뽑기방 after dark: tiled floor, a dim back wall and a row of other
 // machines glowing softly behind the one being played.
@@ -50,6 +51,7 @@ function neighbour(scene,x,z,body,light) {
   box(group,[4.04,.3,2.7],[0,3.23,0],shell,.05);
   box(group,[2.6,.5,.2],[0,3.64,1.1],strip,.08);
   box(group,[3.76,.035,.06],[0,.58,1.33],strip,.01);
+  mergeStatic(group);
   glows.push({material:strip,base:strip.color.clone(),phase:x*.37});
 }
 

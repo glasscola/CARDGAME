@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {softwareRendering} from './gpu.js';
+import {softwareRendering} from './device.js';
 
 function cylinder(parent,material,top,bottom,height,y,sides=40) {
   const mesh = new T.Mesh(new T.CylinderGeometry(top,bottom,height,sides),material);

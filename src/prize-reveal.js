@@ -10,7 +10,10 @@ export function createPrizeReveal(renderPortrait) {
   const share=dialog.querySelector('#prize-share');
   const message=dialog.querySelector('#prize-message');
   const queue=[];
-  let imageUrl=null, file=null, request=0, pending=null;
+  // The card is drawn straight into the dialog's canvas. Encoding it as a PNG took over
+  // 100 ms on a phone, so that waits until the player saves or shares it.
+  const cardContext=picture.getContext('2d');
+  let imageUrl=null, file=null, fileName='', request=0, pending=null;
 
   function showNext() {
     if (dialog.open || queue.length===0) return;
@@ -21,41 +24,55 @@ export function createPrizeReveal(renderPortrait) {
     const objectMark=(last-0xac00)%28===0 ? '를' : '을';
     const title=name+objectMark+' 뽑았어요!';
     heading.textContent=(design.special ? '스페셜 · ' : '')+title;
-    picture.alt=name+' 정면 이미지';
+    picture.setAttribute('aria-label',name+' 정면 이미지');
+    fileName=name.replaceAll(' ','-')+'.png';
     message.textContent='';
-    picture.removeAttribute('src');
+    cardContext.clearRect(0,0,picture.width,picture.height);
     save.removeAttribute('href');
     save.setAttribute('aria-disabled','true');
     share.disabled=true;
     // The card borrows the game renderer and resizes it, which stalls a frame. Open the
     // dialog now and draw the card on the next frame, once it already covers the game.
-    pending={prize,title,name,current:++request,wait:1};
+    pending={prize,title,current:++request,wait:1};
     dialog.showModal();
   }
 
   function renderPending() {
     if (!pending || pending.wait-->0) return;
-    const {prize,title,name,current}=pending;
+    const {prize,title,current}=pending;
     pending=null;
     if (current!==request || !dialog.open) return;
-    const card=createCard(prize,title,renderPortrait);
-    card.toBlob(blob=>{
-      if (current!==request || !dialog.open) return;
-      if (!blob) {
-        message.textContent='인형 이미지를 준비하지 못했어요.';
-        return;
-      }
-      file=new File([blob],name.replaceAll(' ','-')+'.png',{type:'image/png'});
-      imageUrl=URL.createObjectURL(file);
-      picture.src=imageUrl;
-      save.href=imageUrl;
-      save.download=file.name;
-      save.removeAttribute('aria-disabled');
-      share.disabled=false;
-    },'image/png');
+    drawCard(cardContext,prize,title,renderPortrait);
+    save.removeAttribute('aria-disabled');
+    share.disabled=false;
   }
 
+  async function prizeFile() {
+    if (file) return file;
+    const current=request;
+    const blob=await new Promise(resolve=>picture.toBlob(resolve,'image/png'));
+    if (current!==request || !dialog.open) return null;
+    if (!blob) {
+      message.textContent='인형 이미지를 준비하지 못했어요.';
+      return null;
+    }
+    file=new File([blob],fileName,{type:'image/png'});
+    imageUrl=URL.createObjectURL(file);
+    return file;
+  }
+
+  // The first click makes the file, then clicks the link again to download it.
+  save.addEventListener('click',async event=>{
+    if (save.hasAttribute('href')) return;
+    event.preventDefault();
+    if (save.getAttribute('aria-disabled')==='true' || !await prizeFile()) return;
+    save.href=imageUrl;
+    save.download=file.name;
+    save.click();
+  });
+
   async function sharePrize() {
+    const file=await prizeFile();
     if (!file) return;
     const payload={files:[file],title:heading.textContent};
     try {
@@ -82,7 +99,7 @@ export function createPrizeReveal(renderPortrait) {
     request++;
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     imageUrl=file=null;
-    picture.removeAttribute('src');
+    save.removeAttribute('href');
     showNext();
     if (!dialog.open) {
       const drop=document.querySelector('#drop');
@@ -93,10 +110,8 @@ export function createPrizeReveal(renderPortrait) {
   return {add(kind,variant){ queue.push({kind,variant}); }, showNext, renderPending, reset(){queue.length=0;}};
 }
 
-function createCard(prize,title,renderPortrait) {
-  const canvas=document.createElement('canvas');
-  const ctx=canvas.getContext('2d');
-  const size=canvas.width=canvas.height=860;
+function drawCard(ctx,prize,title,renderPortrait) {
+  const size=ctx.canvas.width;
   const background=ctx.createLinearGradient(0,0,size,size);
   background.addColorStop(0,'#fbf1ec');
   background.addColorStop(.61,'#fdf8f5');
@@ -129,7 +144,6 @@ function createCard(prize,title,renderPortrait) {
   ctx.font='800 43px "Malgun Gothic", sans-serif';
   ctx.fillStyle='#4a2a35';
   ctx.fillText(title,430,766,720);
-  return canvas;
 }
 
 // Use the game's renderer to keep the same plush materials and lighting pipeline.
