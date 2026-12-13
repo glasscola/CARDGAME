@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {softwareRendering} from './gpu.js';
 
 function cylinder(parent,material,top,bottom,height,y,sides=40) {
   const mesh = new T.Mesh(new T.CylinderGeometry(top,bottom,height,sides),material);
@@ -25,6 +26,8 @@ function metalGrain() {
 
 export function makeJoystick(button) {
   const mount = button.querySelector('.stick-hardware');
+  // A second WebGL canvas is too costly when the CPU draws it; the CSS stick stays.
+  if (softwareRendering) return ()=>{};
   let renderer;
   try {
     renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});

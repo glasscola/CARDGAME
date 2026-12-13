@@ -7,6 +7,7 @@ import {connectOrientation} from './orientation.js';
 import {connectPanel} from './panel.js';
 import {createPortraitRenderer,createPrizeReveal} from './prize-reveal.js';
 import {makeContactShadows} from './contact-shadows.js';
+import {softwareRendering as software} from './gpu.js';
 import {createMachineAudio} from './audio.js';
 import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
@@ -34,7 +35,8 @@ const roundTime = 30;
 const axes = ['x','z'];
 // Phones and tablets get the lighter fur and shadow settings. ?lite and ?full force either for testing.
 const params = new URLSearchParams(location.search);
-const lite = params.has('lite') || (!params.has('full') && matchMedia('(pointer: coarse)').matches);
+// Without graphics acceleration the lighter settings apply too.
+const lite = params.has('lite') || software || (!params.has('full') && matchMedia('(pointer: coarse)').matches);
 const debug = params.has('debug') ? createDebugPanel() : null;
 connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
 connectPanel();
@@ -59,12 +61,15 @@ async function start() {
   }
   document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
   dropButton.addEventListener('pointerdown',audio.unlock);
-  const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
-  const maxResolution = Math.min(devicePixelRatio,1.45);
+  const renderer = new T.WebGLRenderer({alpha:true,antialias:!software,powerPreference:'high-performance'});
+  // Software rendering starts near 0.45 megapixels; a frame there takes about a quarter
+  // of the time it does at full resolution.
+  const maxResolution = software ? clamp(Math.sqrt(450000/(innerWidth*innerHeight)),.35,1) : Math.min(devicePixelRatio,1.45);
+  const minResolution = software ? .35 : .72;
   let resolution = maxResolution, shadowFrames = 0;
   const frameStats = {awake:0,shadow:false,calls:0};
   renderer.setPixelRatio(resolution);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !software;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -577,7 +582,7 @@ async function start() {
     updateShadows(prizeMeshes);
     // A prize card borrows this renderer; doing it here keeps it before the frame is drawn.
     prizeReveal.renderPending();
-    frameStats.shadow = renderer.shadowMap.needsUpdate;
+    frameStats.shadow = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
     renderer.render(scene,camera);
     frameStats.calls = renderer.info.render.calls;
   }
@@ -601,7 +606,9 @@ async function start() {
     showPileDetail();
   }
   function tuneResolution(frameMs,dt) {
-    if (!(frameMs>0 && frameMs<180) || document.hidden) return;
+    // Slow frames count too: they are what the drop is for. Only a stall
+    // (a hidden tab, a long load) is left out.
+    if (!(frameMs>0 && frameMs<1000) || document.hidden) return;
     windowTime += dt;
     windowFrames++;
     windowMs += frameMs;
@@ -618,9 +625,9 @@ async function start() {
       goodTime = 0;
       if (raised) raiseLocked = true;
       raised = false;
-      if (!dropLocked && resolution>.72) {
+      if (!dropLocked && resolution>minResolution) {
         trial = {from:resolution,before:average};
-        setResolution(Math.max(.72,resolution*.86));
+        setResolution(Math.max(minResolution,resolution*.86));
       }
       return;
     }
