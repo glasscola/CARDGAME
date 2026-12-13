@@ -4,4 +4,6 @@ import { defineConfig } from 'vite';
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? './' : '/',
   build: { chunkSizeWarningLimit: 4000 },
+  // The simulation worker is an ES module, like the page.
+  worker: { format: 'es' },
 }));

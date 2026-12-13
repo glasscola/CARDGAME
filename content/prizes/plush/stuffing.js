@@ -9,6 +9,9 @@ function createPressureSites() {
   }));
 }
 
+// Floats one part's pose takes in a snapshot: centers, rotations, version, tip curl and four pressure sites.
+export const POSE_SIZE = 47;
+
 export function createSoftPart(index,kind,piece,size,attachShape) {
   const ear = piece.role ? piece.role==='ear' : index===4 || index===7;
   const belly = index===0;
@@ -42,22 +45,12 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
     shapes.push({collider,center,rotation:rest,distal});
   }
 
-  if (belly) {
-    addShape([.79,.81,.73],[0,0,0],.43);
-    for (let i=0;i<3;i++) {
-      for (const sign of [-1,1]) {
-        const factors=[.72,.72,.67], local=[0,0,0];
-        factors[i]=.52;
-        local[i]=sign*.435;
-        addShape(factors,local,.095);
-      }
-    }
-  } else if (head || ['shell','horn','eyeBump'].includes(piece.role)) {
-    addShape([.96,.96,.96],[0,0,0],1);
-  } else {
-    addShape([.98,.61,.98],[0,-direction*.33,0],.58);
-    addShape([.86,.54,.86],[0,direction*.39,0],.42,true);
-  }
+  // One rounded box per piece. The belly was seven and each limb two: on a Galaxy Note 9
+  // those extra contacts made the physics step about twice as slow while the claw closed.
+  // A limb's single box takes the tip curl too, so it counts as distal.
+  if (belly) addShape([.955,.955,.955],[0,0,0],1);
+  else if (head || ['shell','horn','eyeBump'].includes(piece.role)) addShape([.96,.96,.96],[0,0,0],1);
+  else addShape([.94,.94,.94],[0,0,0],1,true);
 
   const part = {
     index,base,center:base.clone(),rotation:rest.clone(),
@@ -153,6 +146,26 @@ export function createSoftPart(index,kind,piece,size,attachShape) {
         part.version++;
       }
       publishedPose=active;
+    },
+    // The simulation runs in a worker; the drawing side keeps a copy of each part
+    // and needs only what shapeVertex and the interpolation read.
+    writePose(out,at) {
+      part.previousCenter.toArray(out,at); part.previousRotation.toArray(out,at+3);
+      part.center.toArray(out,at+7); part.rotation.toArray(out,at+10);
+      out[at+14] = part.version; tipRotation.toArray(out,at+15);
+      for (let i=0;i<4;i++) {
+        const site = sites[i], o = at+19+i*7;
+        site.point.toArray(out,o); site.normal.toArray(out,o+3); out[o+6] = site.depth;
+      }
+    },
+    readPose(input,at) {
+      part.previousCenter.fromArray(input,at); part.previousRotation.fromArray(input,at+3);
+      part.center.fromArray(input,at+7); part.rotation.fromArray(input,at+10);
+      part.version = input[at+14]; tipRotation.fromArray(input,at+15);
+      for (let i=0;i<4;i++) {
+        const site = sites[i], o = at+19+i*7;
+        site.point.fromArray(input,o); site.normal.fromArray(input,o+3); site.depth = input[o+6];
+      }
     },
     shapeVertex(input,out,pileTip=false) {
       if (belly) {

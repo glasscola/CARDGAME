@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {plush,plushProfile,headGrowth} from './catalog.js';
-import {detailFabric,detailPointedEar,embroiderPad} from './fabric-details.js';
+import {detailFabric,detailPointedEar,embroiderPad,useMachineDetail} from './fabric-details.js';
 import {createDeformableSurface} from './deformable-surface.js';
 import {detailsFor} from './trims.js';
 import {compactFabric} from './compact-fabric.js';
@@ -9,6 +9,12 @@ import {addAnimalDetails} from './animal-details.js';
 import {cuteEye,blush,surface} from './face.js';
 
 const sphere = new T.SphereGeometry(1,20,14);
+// In the machine a plush is a few dozen pixels tall, yet an eye or a stitch used the
+// body's 520-triangle sphere: some 900,000 triangles for the pile, more than a Galaxy
+// Note 9 can draw at 30 fps. There the sphere follows the part's size; the prize card
+// keeps the full one.
+const machineSpheres = [[.10,new T.SphereGeometry(1,16,11)],[.045,new T.SphereGeometry(1,12,9)],[0,new T.SphereGeometry(1,8,6)]];
+let inMachine = false;
 const pointed = new T.ConeGeometry(1,2,24);
 const fabric = new Map();
 const thread = new T.MeshStandardMaterial({color:0x36243a,roughness:1});
@@ -49,7 +55,8 @@ function cloth(color,pile=.052,lite=false) {
 }
 
 function oval(group,material,position,size,roll=0) {
-  const mesh = new T.Mesh(sphere,material);
+  const extent = Math.max(...size);
+  const mesh = new T.Mesh(inMachine ? machineSpheres.find(([from])=>extent>=from)[1] : sphere,material);
   mesh.position.set(...position);
   mesh.scale.set(...size);
   mesh.rotation.z = roll;
@@ -60,6 +67,13 @@ function oval(group,material,position,size,roll=0) {
 const loops = [.039,.061].map(radius=>new T.TorusGeometry(radius,.004,5,16));
 
 export function makePlush(kind,variant,size,{compact=false,showPile=true,lite=false}={}) {
+  inMachine = compact;
+  useMachineDetail(compact);
+  try { return buildPlush(kind,variant,size,compact,showPile,lite); }
+  finally { inMachine = false; useMachineDetail(false); }
+}
+
+function buildPlush(kind,variant,size,compact,showPile,lite) {
   const group = new T.Group();
   const design = plush[kind];
   const colors = design.colors[variant];

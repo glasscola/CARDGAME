@@ -27,7 +27,7 @@ function directionalPile(kind,index,fuzz) {
   return result;
 }
 
-function seamGeometry() {
+function seamGeometry(segments) {
   const points=[], stitches=[];
   for(let i=0;i<=64;i++){
     const t=tau*i/64;
@@ -41,11 +41,15 @@ function seamGeometry() {
     }
   }
   return {
-    edge:new T.TubeGeometry(new T.CatmullRomCurve3(points),52,.012,4,false),
+    edge:new T.TubeGeometry(new T.CatmullRomCurve3(points),segments,.012,4,false),
     thread:geometry(stitches)
   };
 }
-const seam=seamGeometry();
+const seam=seamGeometry(52);
+// Plush in the machine are small on screen: half the seam segments (see model.js).
+const machineSeam={edge:seamGeometry(26).edge,thread:seam.thread};
+let inMachine=false;
+export function useMachineDetail(value) { inMachine=value; }
 const earFibers=[];
 for (let i=0;i<115;i++) {
   const height=.022+.166*((i*31)%115)/114;
@@ -77,7 +81,8 @@ export function detailFabric(shell,color,kind,index,fuzz) {
   const joined=new T.Group();
   joined.rotation.y=index===1 ? .78 : index===0 ? 1.05 : .16;
   if(index>=4) joined.scale.set(.97,.99,1);
-  joined.add(new T.Mesh(seam.edge,edge),new T.LineSegments(seam.thread,stitch));
+  const seams=inMachine ? machineSeam : seam;
+  joined.add(new T.Mesh(seams.edge,edge),new T.LineSegments(seams.thread,stitch));
   shell.add(joined);
 }
 

@@ -1,7 +1,6 @@
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import './style.css';
-import {createRecovery} from './claw-recovery.js';
 import {createAlbum} from './album.js';
 import {connectOrientation} from './orientation.js';
 import {connectPanel} from './panel.js';
@@ -10,30 +9,27 @@ import {makeContactShadows} from './contact-shadows.js';
 import {lite,softwareRendering as software} from './device.js';
 import {useMatteShading} from './matte.js';
 import {createMachineAudio} from './audio.js';
-import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
+import {machine as m,cabinetScale as scale,clawScale,railHeight,loadScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
 import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layout.js';
+import {createSoftPart,POSE_SIZE} from '../content/prizes/plush/stuffing.js';
+import {createPlushBatch} from '../content/prizes/plush/part-batch.js';
 import {makeClaw} from '../content/claws/three-finger.js';
-import {plush,zooKinds} from '../content/prizes/plush/catalog.js';
-import {clawProfile} from '../content/claws/three-finger-profile.js';
+import {plush,plushProfile,zooKinds} from '../content/prizes/plush/catalog.js';
 import {makeCabinet,animateCabinet} from './models.js';
 import {animateRoom} from './room.js';
 import {connectInput} from './input.js';
 import {createDebugPanel} from './debug-panel.js';
-import {createPhysics,STEP,HOME_LENGTH,MAX_LENGTH,ATTACH_Y} from './physics.js';
+import {connectSimulation} from './sim-client.js';
+import {STEP,ATTACH_Y,RIG_AT,BODY_SIZE,PRIZES_AT,PRIZE_SIZE} from './sim-shared.js';
 
 const status = document.querySelector('#status');
 const dropButton = document.querySelector('#drop');
 const resetButton = document.querySelector('#reset');
 const score = document.querySelector('#score');
-const messages = {aim:'조준 중',lower:'집게가 내려갑니다',close:'집게가 닫힙니다',lift:'집게를 올리는 중',recover:'집게의 걸림을 푸는 중',carry:'배출구로 이동 중',release:'집게를 여는 중',settle:'상품이 멈출 때까지 기다리는 중'};
-const slipMessage = '인형이 집게에서 미끄러지고 있어요';
 const audio = createMachineAudio(document.querySelector('#sound'));
 const album = createAlbum();
-const {clamp,lerp} = T.MathUtils;
-const ease = value => value*value*(3-2*value);
-const roundTime = 30;
-const axes = ['x','z'];
+const {clamp} = T.MathUtils;
 const params = new URLSearchParams(location.search);
 const debug = params.has('debug') ? createDebugPanel() : null;
 connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
@@ -96,6 +92,7 @@ async function start() {
   if (debug) debug.totals.reveal = (kind,variant) => prizeReveal.add(kind,variant);
   // Measurement hooks, left out of the JSON summary.
   if (debug) Object.defineProperty(debug.totals,'scene',{value:scene});
+  if (debug) Object.defineProperty(debug.totals,'renderer',{value:renderer});
   const camera = new T.PerspectiveCamera(38,1,.05,70);
   const target = new T.Vector3(0,1.8*scale,0);
   const focus = target.clone();
@@ -123,41 +120,33 @@ async function start() {
   const claw = makeClaw(scene,clawScale);
   claw.rail.scale.x = scale;
 
-  const physics = await createPhysics();
-  if (debug) Object.defineProperty(debug.totals,'physics',{value:physics});
   const prizeMeshes = [];
   const deformableParts = [];
   let surfaceCursor = 0;
   const updateShadows = makeContactShadows(scene,maximumPrizeCount);
-  const snapshot = mesh => ({mesh,position:new T.Vector3(),rotation:new T.Quaternion()});
-  const rigMeshes = [claw.spindle,...claw.fingers].map(snapshot);
-  const prizeSnapshots = [];
-  const currentRotation = new T.Quaternion();
+  const plushBatch = createPlushBatch(scene);
+  const rigMeshes = [claw.spindle,...claw.fingers];
+  // The drawing side's copy of the prizes, filled from the simulation's snapshots.
+  // The same shape as the physics prizes where the bench and the debug hooks read them.
+  const prizes = [];
   const anchor = new T.Vector3(0,railHeight,0);
   const previousAnchor = anchor.clone();
   const displayAnchor = anchor.clone();
   const displayAttachment = new T.Vector3();
-  const from = new T.Vector3();
-  const carryTarget = new T.Vector3(chute.x,railHeight,chute.z);
   const carryDelta = new T.Vector3();
-  const extentUp = new T.Vector3(), pieceRotation = new T.Quaternion();
   const vertical = new T.Vector3(0,1,0);
+  const blendPosition = new T.Vector3(), blendRotation = new T.Quaternion();
   let flapVelocity = 0;
   const stuffingFrequency = 34, stuffingBounds = new T.Box3(), squashMatrix = new T.Matrix4();
-  let clock = 0, slipUntil = 0;
-  let grippedPrize = null, strongestGrip = 0;
-  const velocity = new T.Vector3();
-  const desired = new T.Vector3();
-  let stage = 'aim', elapsed = 0, view = 0, inputView = null;
-  let length = HOME_LENGTH, previousLength = length, startingLength = length, blockedFor = 0, unhooking = false;
-  let total = 0, previousScore = 0;
-  let started = false;
-  let snagTime = 0, stalledFor = 0, releaseStarted = 0, reboundUntil = 0, wasSnagged = false;
-  let tensionLimitedAim = false;
-  const trolleySpeed = 1.36*clawScale, trolleyBrake = 30*clawScale, motorResponse = 30;
-  let timeLeft = roundTime, timerRunning = false;
+  let view = 0;
+  let length = 0, previousLength = 0, tension = 0, alpha = 0;
+  let pose = null;
+  let sim = {stage:'aim',elapsed:0,tensionLimitedAim:false,trolleyMoving:false,total:0,steps:0,capped:false,ms:0};
+  let waiting = false, resetting = true, pendingDt = 0, dropRequested = false;
+  let freshSteps = 0, freshCapped = false, freshMs = 0;
   const timer = document.querySelector('#timer');
-  const recovery = createRecovery({x:m.bounds.x*scale,z:m.bounds.z*scale},HOME_LENGTH,MAX_LENGTH,clawScale);
+  const physicsView = {prizes};
+  if (debug) Object.defineProperty(debug.totals,'physics',{value:physicsView});
 
   function showView(index) {
     view = index;
@@ -167,315 +156,142 @@ async function start() {
   }
   const controls = connectInput({drop:begin,reset,changeView:showView});
 
-  function setStage(name) {
-    stage = name;
-    elapsed = 0;
-    from.copy(anchor);
-    startingLength = length;
-    if (name==='lift') {
-      unhooking = wasSnagged = false;
-      snagTime = stalledFor = releaseStarted = reboundUntil = 0;
-    }
-    if (name==='recover') recovery.begin(anchor,length,physics.state.escape,physics.state.roofLoad);
-    if (name==='carry') velocity.set(0,0,0);
-    if (name!=='aim') timerRunning = false;
-    if (name==='aim') { timeLeft = roundTime; showTime(); }
-    if (name==='aim') renderer.shadowMap.needsUpdate = true;
-    status.textContent = messages[name];
-    dropButton.disabled = name !== 'aim' || physics.prizes.every(prize=>!prize.active || prize.delivery);
-    controls.setEnabled(!dropButton.disabled);
-  }
-
-  function showTime() {
-    timer.textContent = String(Math.ceil(timeLeft));
-    timer.classList.toggle('urgent',timerRunning && timeLeft<=10);
+  function pressDrop() {
+    audio.click();
+    dropButton.animate([{transform:'translateY(3px)'},{transform:'translateY(0)'}],{duration:160});
   }
 
   function begin() {
-    if (dropButton.disabled) return;
-    tensionLimitedAim = false;
-    started = true;
+    if (dropButton.disabled || resetting) return;
     audio.unlock();
-    audio.click();
-    dropButton.animate([{transform:'translateY(3px)'},{transform:'translateY(0)'}],{duration:160});
-    slipUntil = 0;
-    grippedPrize = null;
-    strongestGrip = 0;
-    blockedFor = 0;
-    recovery.reset();
-    velocity.set(0,0,0);
-    setStage('lower');
+    pressDrop();
+    dropRequested = true;
+    dropButton.disabled = true;
+    controls.setEnabled(false);
   }
 
-  function cacheTransform(sample,body) {
-    sample.position.copy(body.translation());
-    sample.rotation.copy(body.rotation());
+  const simulation = await connectSimulation(receive,{inline:params.has('inline')});
+  if (debug) debug.totals.worker = simulation.worker;
+
+  // Events come in the order the simulation raised them, a frame's worth at a time.
+  function handle(event) {
+    const [type,a,b] = event;
+    if (type==='status') status.textContent = a;
+    else if (type==='stage') { if (a==='aim') renderer.shadowMap.needsUpdate = true; }
+    else if (type==='timer') { timer.textContent = String(a); timer.classList.toggle('urgent',b); }
+    else if (type==='drop') { dropButton.disabled = a; controls.setEnabled(!a); }
+    else if (type==='begin') pressDrop();
+    else if (type==='impact') audio.impact(a,b);
+    else if (type==='land') landStuffing(prizes[a],b);
+    else if (type==='won') {
+      album.record(a,b);
+      prizeReveal.add(a,b);
+    } else if (type==='received') {
+      flapVelocity = -3.3;
+      audio.delivery();
+    } else if (type==='prize') audio.prize();
   }
 
-  function cache() {
-    previousAnchor.copy(anchor);
-    cacheTransform(rigMeshes[0],physics.head);
-    physics.fingers.forEach(({body},index)=>cacheTransform(rigMeshes[index+1],body));
-    physics.prizes.forEach((item,index)=>{
-      if (!item.active) return;
-      prizeSnapshots[index].position.copy(item.position);
-      prizeSnapshots[index].rotation.copy(item.rotation);
+  function applySnapshot(snapshot) {
+    pose = snapshot.pose;
+    previousAnchor.fromArray(pose,0);
+    anchor.fromArray(pose,3);
+    previousLength = pose[6];
+    length = pose[7];
+    tension = pose[8];
+    alpha = pose[9];
+    sim = snapshot.state;
+    const flex = snapshot.flex;
+    for (let at=0;at<flex.length;) {
+      const prize = prizes[flex[at++]];
+      for (const part of prize.flex) { part.readPose(flex,at); at += POSE_SIZE; }
+    }
+    prizes.forEach((prize,index)=>{
+      const o = PRIZES_AT+index*PRIZE_SIZE;
+      const active = pose[o+14]===1;
+      if (prize.active && !active) prize.sample.mesh.visible = false;
+      prize.active = active;
+      if (!active) return;
+      prize.position.fromArray(pose,o+7);
+      prize.awake = pose[o+15]===1;
+      prize.delivery = pose[o+16]!==0;
+      prize.falling = pose[o+16]===2;
     });
+    for (const event of sim.events) handle(event);
+    score.textContent = String(sim.total);
+    // Stuffing springs back on the simulation's clock.
+    for (let i=0;i<sim.steps;i++) for (const prize of prizes) if (prize.active) settleStuffing(prize.sample);
+    freshSteps += sim.steps;
+    freshCapped ||= sim.capped;
+    freshMs += sim.ms;
   }
 
-  function reset() {
-    const {floor,top} = createPrizeLayout();
-    physics.reset(floor.filter(prize=>prize.batch===0));
+  function receive(snapshot) {
+    waiting = false;
+    if (!resetting) applySnapshot(snapshot);
+  }
+
+  async function reset() {
+    if (resetting && prizes.length) return;
+    resetting = true;
+    dropButton.disabled = true;
+    controls.setEnabled(false);
+    const {prizes:list,snapshot} = await simulation.reset(createPrizeLayout());
+    plushBatch.clear();
     for (const mesh of prizeMeshes) {scene.remove(mesh); disposePlush(mesh);}
     prizeMeshes.length=0;
     deformableParts.length=0;
     surfaceCursor=0;
-    prizeSnapshots.length=0;
+    prizes.length=0;
     prizeReveal.reset();
-    total = previousScore = 0;
-    started = false;
     score.textContent = '0';
     deliveryFlap.rotation.x = flapVelocity = 0;
     renderer.shadowMap.needsUpdate = true;
-    anchor.set(0,railHeight,0);
-    velocity.set(0,0,0);
-    inputView = null;
-    tensionLimitedAim = false;
-    length = previousLength = HOME_LENGTH;
-    for (let i=0;i<66;i++) physics.step(anchor,length,clawProfile.open,false,false);
-    physics.addPrizes(floor.filter(prize=>prize.batch===1));
-    for (let i=0;i<89;i++) physics.step(anchor,length,clawProfile.open,false,false);
-    const lateTop = prize=>prize.batch===1 || plush[prize.kind].special;
-    physics.addPrizes(top.filter(prize=>!lateTop(prize)));
-    for (let i=0;i<70;i++) physics.step(anchor,length,clawProfile.open,false,false);
-    physics.addPrizes(top.filter(lateTop));
-    for (let i=0;i<128;i++) physics.step(anchor,length,clawProfile.open,false,false);
-    physics.settlePile(anchor,length,clawProfile.open);
-    physics.clearLoadingSpills();
-    for (const prize of physics.prizes) {
-      prize.impactSpeed = 0;
-      const {kind,variant,size,layer,flex} = prize;
+    for (const {kind,variant,size,layer} of list) {
       const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01,lite});
       if (software) useMatteShading(mesh);
       scene.add(mesh);
       prizeMeshes.push(mesh);
-      prizeSnapshots.push(Object.assign(snapshot(mesh),{squash:0,squashRate:0,footing:0}));
+      const flex = [];
+      plushProfile(kind).forEach((piece,index)=>{
+        if (piece.visible!==false) flex.push(createSoftPart(index,kind,piece,size,()=>null));
+      });
+      const prize = {kind,variant,size,layer,flex,active:true,awake:false,delivery:false,falling:false,position:new T.Vector3(),
+        sample:{mesh,squash:0,squashRate:0,footing:0}};
+      prizes.push(prize);
       for (const part of flex) deformableParts.push({prize,part,update:mesh.userData.updateSurface});
     }
+    plushBatch.build(prizeMeshes);
+    applySnapshot(snapshot);
     showPileDetail();
-    cache();
-    setStage('aim');
+    pendingDt = 0;
+    resetting = false;
   }
 
   // The fuzzy pile layer is the first detail to go at the lowest resolution.
   function showPileDetail() {
     const visible = resolution>.74;
+    plushBatch.setPileVisible(visible);
     for (const mesh of prizeMeshes) mesh.traverse(child=>{
       if (child.name==='plush-pile') child.visible = visible;
     });
   }
 
-  function moveAnchor() {
-    anchor.addScaledVector(velocity,STEP);
-    for (let a=0;a<2;a++) { const axis = axes[a];
-      const limit = m.bounds[axis]*scale;
-      if (Math.abs(anchor[axis])>=limit) {
-        anchor[axis] = clamp(anchor[axis],-limit,limit);
-        velocity[axis] = 0;
-      }
-    }
-  }
-
-  function aim() {
-    const right = controls.direction[0], down = controls.direction[1];
-    if (!right && !down) inputView = null;
-    else inputView ??= view;
-    const facing = m.views[inputView ?? view], x = facing[0], z = facing[2];
-    const angle = Math.atan2(x,z);
-    desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle));
-    // Each axis has its own motor that is either off or at full speed, so diagonals run faster.
-    for (let a=0;a<2;a++) { const axis = axes[a];
-      desired[axis] = Math.abs(desired[axis])>.38 ? Math.sign(desired[axis])*trolleySpeed : 0;
-      const remaining = m.bounds[axis]*scale - Math.sign(desired[axis])*anchor[axis];
-      const limit = Math.sqrt(2*trolleyBrake*Math.max(0,remaining));
-      desired[axis] = clamp(desired[axis],-limit,limit);
-    }
-    velocity.lerp(desired,1-Math.exp(-motorResponse*STEP));
-    moveAnchor();
-    if (tensionLimitedAim) {
-      // Keep the fingers open and take in line only as the obstruction gives way.
-      const safeLength = clamp(physics.state.distance-.010*clawScale,HOME_LENGTH,MAX_LENGTH);
-      length = Math.max(safeLength,length-.75*clawScale*STEP);
-      if (length <= HOME_LENGTH && physics.state.distance < HOME_LENGTH+.05*clawScale) tensionLimitedAim=false;
-    }
-  }
-
-  function updateWinch() {
-    elapsed += STEP;
-    if (stage === 'aim') {
-      if (!timerRunning && !dropButton.disabled && (controls.direction[0] || controls.direction[1])) timerRunning = true;
-      if (timerRunning) {
-        const shown = Math.ceil(timeLeft);
-        timeLeft = Math.max(0,timeLeft-STEP);
-        if (Math.ceil(timeLeft)!==shown) showTime();
-        if (timeLeft===0) { begin(); return; }
-      }
-      aim();
-    }
-    if (stage === 'lower') {
-      const multipleFeet = physics.state.bearingCount > 1;
-      const support = physics.state.support/(STEP*clawScale*loadScale);
-      const obstructed = physics.state.touching && physics.state.slack > (multipleFeet ? .036 : .065)*clawScale && (support>1.4 || physics.head.linvel().y>-.18);
-      blockedFor = obstructed ? blockedFor+STEP : Math.max(0,blockedFor-STEP);
-      const pressure = clamp(physics.state.slack/(.145*clawScale),0,1);
-      const payOut = obstructed ? (multipleFeet ? .025 : .16) : lerp(1.04,.29,pressure);
-      length = Math.min(MAX_LENGTH,length+STEP*payOut*clawScale);
-      if (obstructed && status.textContent!== '집게가 걸려 기울고 있어요') status.textContent = '집게가 걸려 기울고 있어요';
-      else if (!obstructed && physics.state.contactCount===1 && support>2/clawScale) status.textContent = '집게발 하나가 먼저 닿았어요';
-      if (blockedFor>(multipleFeet ? .19 : .30) || length>=MAX_LENGTH || elapsed>MAX_LENGTH/(1.04*clawScale)+1.35) setStage('close');
-    } else if (stage === 'close' && elapsed>.64) {
-      setStage('lift');
-    } else if (stage === 'lift') {
-      const travelTime = (startingLength-HOME_LENGTH)/(1.48*clawScale);
-      const speed = clawScale*Math.min(lerp(.36,1.48,ease(clamp(elapsed/.24,0,1))),.17+Math.sqrt(5.2*Math.max(0,(length-HOME_LENGTH)/clawScale)));
-      const resistance = physics.state.resistance/(STEP*clawScale*loadScale);
-      const rising = physics.head.linvel().y;
-      const closeToRail = length<HOME_LENGTH+.23*clawScale;
-      const roofContact = physics.state.roofLoad>STEP*2*clawScale*impactScale;
-      const wallLoad = physics.state.sideLoad/(STEP*clawScale*impactScale);
-      const loading = physics.state.tension>31*clawScale*loadScale && rising<.24 && physics.state.distance>=HOME_LENGTH+.13*clawScale && !roofContact;
-      const tugging = loading && physics.state.touching && resistance>2.4;
-      stalledFor = loading ? stalledFor+STEP : Math.max(0,stalledFor-2*STEP);
-      snagTime = tugging ? snagTime+STEP : Math.max(0,snagTime-2*STEP);
-      wasSnagged ||= snagTime>.075;
-      const shortest = Math.min(length,Math.max(HOME_LENGTH,physics.state.distance-(closeToRail ? .077 : .112)*clawScale));
-      const reelSpeed = tugging ? Math.min(speed,.56*clawScale) : wallLoad>6 ? Math.min(speed,.78*clawScale) : speed;
-      length = Math.max(shortest,length-reelSpeed*STEP);
-      if (!unhooking && (snagTime>.27 || stalledFor>.50)) {
-        unhooking = true;
-        releaseStarted = elapsed;
-      }
-      if (wasSnagged && !tugging && physics.head.linvel().y>1.05*impactScale) {
-        reboundUntil = elapsed+.38;
-        wasSnagged = false;
-      }
-      const rebounding = elapsed<reboundUntil;
-      const message = rebounding ? '걸림이 풀려 집게가 흔들려요' : unhooking ? '걸린 집게를 풀고 있어요' :
-        tugging ? '걸린 집게를 당기는 중' : clock<slipUntil ? slipMessage : messages.lift;
-      if (status.textContent!==message) status.textContent = message;
-      if (roofContact && closeToRail) {
-        length = Math.min(HOME_LENGTH+.23*clawScale,Math.max(length,physics.state.distance+.036*clawScale));
-        setStage('recover');
-      } else if (length<=HOME_LENGTH+.001 && physics.state.distance<HOME_LENGTH+.14*clawScale) setStage('carry');
-      else if (stalledFor>.88 || elapsed>travelTime+1.65) setStage('recover');
-    } else if (stage === 'recover') {
-      length = recovery.step(anchor,length,elapsed,physics.state.distance,STEP);
-      if (elapsed>.83 && length<=HOME_LENGTH && physics.state.distance<HOME_LENGTH+.14*clawScale) setStage('settle');
-      else if (elapsed>3.35) {
-        if (recovery.attempts < 2) setStage('recover');
-        else {
-          length = clamp(physics.state.distance+.04*clawScale,HOME_LENGTH,MAX_LENGTH);
-          tensionLimitedAim = true;
-          setStage('aim');
-          status.textContent = '줄을 느슨하게 풀었어요. 스틱으로 옆으로 이동하세요';
-        }
-      }
-    } else if (stage === 'carry') {
-      // Both axis motors run at full speed toward the chute and brake hard at their limit switches.
-      let arrived = true;
-      for (let a=0;a<2;a++) { const axis = axes[a];
-        const gap = carryTarget[axis]-anchor[axis];
-        const want = Math.sign(gap)*Math.min(trolleySpeed,Math.sqrt(2*trolleyBrake*Math.abs(gap)));
-        velocity[axis] += (want-velocity[axis])*(1-Math.exp(-motorResponse*STEP));
-        anchor[axis] += velocity[axis]*STEP;
-        if (Math.abs(carryTarget[axis]-anchor[axis])>.004*scale || Math.abs(velocity[axis])>.03*scale) arrived = false;
-      }
-      if (arrived || elapsed>8) {
-        anchor.x = carryTarget.x;
-        anchor.z = carryTarget.z;
-        velocity.set(0,0,0);
-        setStage('release');
-      }
-    } else if (stage === 'release' && elapsed>.48) {
-      setStage('settle');
-    } else if (stage === 'settle' && elapsed>1.04) {
-      setStage('aim');
-      status.textContent = total>previousScore ? '인형 획득!' : '바뀐 배치에서 다시 조준하세요';
-      previousScore = total;
-      if (dropButton.disabled) status.textContent = '모두 획득! 배치를 초기화해 다시 플레이하세요';
-    }
-  }
-
-  function clearedOpening(item) {
-    const p = item.position;
-    if (p.y>=chute.captureY || Math.abs(p.x-chute.x)>=chute.halfX || Math.abs(p.z-chute.z)>=chute.halfZ) return false;
-    return item.colliders.every(collider=>{
-      pieceRotation.copy(collider.rotation()).invert();
-      extentUp.copy(vertical).applyQuaternion(pieceRotation);
-      const half = collider.halfExtents();
-      const top = Math.abs(extentUp.x)*half.x+Math.abs(extentUp.y)*half.y+Math.abs(extentUp.z)*half.z+collider.roundRadius();
-      return collider.translation().y+top<m.trayHeight*scale-.025;
-    });
-  }
-
-  function step() {
-    clock += STEP;
-    cache();
-    previousLength = length;
-    updateWinch();
-    const holding = stage==='close' || (stage==='lift' && !unhooking) || stage==='carry';
-    let angle = stage==='close' ? lerp(clawProfile.open,clawProfile.closed,ease(clamp(elapsed/.47,0,1))) : holding ? clawProfile.closed : clawProfile.open;
-    const grip = stage==='close' ? 5.35 : stage==='lift' ? lerp(5.35,3.8,ease(clamp(((startingLength-length)/clawScale-.22)/.7,0,1))) : 3.8;
-    if (stage==='lift' && unhooking) angle = lerp(clawProfile.closed,clawProfile.open,ease(clamp((elapsed-releaseStarted)/.19,0,1)));
-    const activeRound = stage!=='aim';
-    physics.step(anchor,length,angle,holding,activeRound,stage==='lift' || stage==='recover',grip);
-    if (physics.state.material) audio.impact(physics.state.material,physics.state.impact/impactScale);
-    if ((stage==='lift' || stage==='carry') && !unhooking) trackGrip();
-    if (stage==='carry') {
-      const message = clock<slipUntil ? slipMessage : messages.carry;
-      if (status.textContent!==message) status.textContent = message;
-    }
-    physics.prizes.forEach((item,index) => {
-      if (!item.active) return;
-      settleStuffing(prizeSnapshots[index],item);
-      if (!item.delivery && clearedOpening(item)) {
-        if (!started) {
-          prizeMeshes[index].visible=false;
-          physics.discardPrize(item);
-          return;
-        }
-        item.delivery = {started:clock,received:0};
-        album.record(item.kind,item.variant);
-        prizeReveal.add(item.kind,item.variant);
-        score.textContent = String(++total);
-      }
-      if (!item.delivery) return;
-      const age = clock-item.delivery.started;
-      if (!item.delivery.received && item.position.z>(returnRamp.opening.front-.24)*scale) {
-        item.delivery.received = clock;
-        flapVelocity = -3.3;
-        audio.delivery();
-      }
-      if ((item.delivery.received && clock-item.delivery.received>.75) || age>3.8) {
-        if (!item.delivery.received) audio.prize();
-        prizeMeshes[index].visible = false;
-        physics.discardPrize(item);
-      }
-    });
-  }
-
   // Stuffing flattens on landing and springs back with a small overshoot.
   // Compression grows with impact speed: about 12% for a fall out of a raised claw.
-  function settleStuffing(sample,item) {
-    if (item.impactSpeed) {
-      const speed = item.impactSpeed*metersPerUnit;
-      item.impactSpeed = 0;
-      if (Math.abs(sample.squash)<.02) {
-        stuffingBounds.setFromObject(sample.mesh);
-        sample.footing = sample.mesh.position.y-stuffingBounds.min.y;
-      }
-      sample.squashRate -= Math.min(.2,.075*speed)*stuffingFrequency;
+  function landStuffing(prize,impactSpeed) {
+    const sample = prize.sample, speed = impactSpeed*metersPerUnit;
+    if (Math.abs(sample.squash)<.02) {
+      const box = sample.mesh.userData.plushBox;
+      sample.mesh.updateMatrixWorld();
+      if (box) stuffingBounds.copy(box).applyMatrix4(sample.mesh.matrixWorld);
+      else stuffingBounds.setFromObject(sample.mesh);
+      sample.footing = sample.mesh.position.y-stuffingBounds.min.y;
     }
+    sample.squashRate -= Math.min(.2,.075*speed)*stuffingFrequency;
+  }
+
+  function settleStuffing(sample) {
     if (!sample.squashRate && !sample.squash) return;
     sample.squashRate -= (stuffingFrequency**2*sample.squash+2*.42*stuffingFrequency*sample.squashRate)*STEP;
     sample.squash = clamp(sample.squash+sample.squashRate*STEP,-.18,.08);
@@ -497,54 +313,30 @@ async function start() {
     mesh.matrixWorldNeedsUpdate = true;
   }
 
-  function trackGrip() {
-    if (grippedPrize) {
-      const {active,motion,gripCount,slipSpeed} = grippedPrize;
-      const falling = active && motion.y < -.25;
-      if (active && gripCount<strongestGrip && (slipSpeed>.19 || falling)) {
-        slipUntil = clock+.40;
-        strongestGrip = gripCount;
-      }
-      if (!active || gripCount===0) grippedPrize = null;
-    }
-    if (!grippedPrize) {
-      grippedPrize = physics.prizes.find(prize=>prize.active && prize.gripCount>=2 &&
-        prize.position.y>m.trayHeight*scale+.33) ?? null;
-      strongestGrip = grippedPrize?.gripCount ?? 0;
-    }
+  // Each pose in a snapshot is stored before and after the latest step.
+  function place(object,at) {
+    object.position.fromArray(pose,at).lerp(blendPosition.fromArray(pose,at+7),alpha);
+    object.quaternion.fromArray(pose,at+3).slerp(blendRotation.fromArray(pose,at+10),alpha);
   }
 
-  function interpolate(sample,body,alpha) {
-    currentRotation.copy(body.rotation());
-    sample.mesh.position.copy(sample.position).lerp(body.translation(),alpha);
-    sample.mesh.quaternion.copy(sample.rotation).slerp(currentRotation,alpha);
-  }
-
-  function interpolatePrize(sample,item,alpha) {
-    sample.mesh.position.copy(sample.position).lerp(item.position,alpha);
-    sample.mesh.quaternion.copy(sample.rotation).slerp(item.rotation,alpha);
-  }
-
-  function draw(alpha,dt) {
+  function draw(dt) {
     displayAnchor.copy(previousAnchor).lerp(anchor,alpha);
     claw.rail.position.set(0,railHeight,displayAnchor.z);
     claw.carriage.position.copy(displayAnchor);
-    interpolate(rigMeshes[0],physics.head,alpha);
-    physics.fingers.forEach(({body},index)=>interpolate(rigMeshes[index+1],body,alpha));
+    rigMeshes.forEach((mesh,index)=>place(mesh,RIG_AT+index*BODY_SIZE));
     let prizesMoving = false;
     frameStats.awake = 0;
-    physics.prizes.forEach((item,index)=>{
+    prizes.forEach((item,index)=>{
       if (!item.active) return;
       if (item.awake) frameStats.awake++;
       if (item.awake || item.delivery) prizesMoving = true;
-      const sample = prizeSnapshots[index];
-      interpolatePrize(sample,item,alpha);
-      applyStuffing(sample);
-      for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
+      place(item.sample.mesh,PRIZES_AT+index*PRIZE_SIZE);
+      applyStuffing(item.sample);
+      for (const part of item.flex) item.sample.mesh.userData.updateFlex(part,alpha);
     });
     // Redraw the shadow map only while something that casts a shadow moves: the claw
     // (any stage but a quiet aim or the pause after release) or a prize that is awake.
-    const clawMoving = (stage!=='aim' && !(stage==='settle' && elapsed>.5)) || tensionLimitedAim || velocity.lengthSq()>.0001;
+    const clawMoving = (sim.stage!=='aim' && !(sim.stage==='settle' && sim.elapsed>.5)) || sim.tensionLimitedAim || sim.trolleyMoving;
     if ((clawMoving || prizesMoving) && ++shadowFrames>=(lite || resolution<1 ? 3 : 2)) {
       renderer.shadowMap.needsUpdate = true;
       shadowFrames = 0;
@@ -556,7 +348,7 @@ async function start() {
       surfaceCursor=(surfaceCursor+1)%deformableParts.length;
       if (prize.active && update(part)) surfacesUpdated++;
     }
-    if (stage==='aim' && !album.open && !physics.prizes.some(item=>item.active && item.delivery && !item.delivery.received)) prizeReveal.showNext();
+    if (sim.stage==='aim' && !album.open && !prizes.some(item=>item.active && item.falling)) prizeReveal.showNext();
     displayAttachment.set(0,ATTACH_Y,0).applyQuaternion(claw.spindle.quaternion).add(claw.spindle.position);
     claw.updateCable(displayAnchor,displayAttachment,length);
     claw.updateLinkage();
@@ -577,13 +369,14 @@ async function start() {
       camera.quaternion.copy(claw.spindle.quaternion).multiply(craneTilt);
     }
     const horizontalSpeed = carryDelta.copy(anchor).sub(previousAnchor).length()/STEP;
-    audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),physics.state.tension/(clawScale*loadScale));
+    audio.update(horizontalSpeed/clawScale,(length-previousLength)/(STEP*clawScale),tension/(clawScale*loadScale));
     flapVelocity += (-deliveryFlap.rotation.x*32-flapVelocity*8)*dt;
     deliveryFlap.rotation.x = clamp(deliveryFlap.rotation.x+flapVelocity*dt,-.58,.055);
     const seconds = performance.now()/1000;
     animateCabinet(seconds,reduceMotion.matches);
     animateRoom(reduceMotion.matches ? 0 : seconds);
     updateShadows(prizeMeshes);
+    plushBatch.update();
     // A prize card borrows this renderer; doing it here keeps it before the frame is drawn.
     prizeReveal.renderPending();
     frameStats.shadow = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate;
@@ -592,7 +385,7 @@ async function start() {
   }
 
   if (software) useMatteShading(scene);
-  reset();
+  await reset();
   showView(0);
   resetButton.disabled = false;
   // Once the machine is up, get the prize card's shaders ready before the first win.
@@ -645,28 +438,29 @@ async function start() {
     }
   }
 
-  // At 120 Hz a 30 Hz screen needs four steps a frame. Past that, drop the backlog:
-  // the game runs a moment slower instead of spending the next frame catching up.
-  const maxStepsPerFrame = 4;
-  let last = performance.now(), accumulator = 0;
+  // The simulation steps on its own thread while this one draws. A new tick goes out
+  // once the last snapshot is back, so a slow step delays the next one instead of queueing.
+  let last = performance.now();
   renderer.setAnimationLoop(now => {
     const frameMs = now-last;
     const dt = clamp(frameMs/1000,0,.075);
     last = now;
     tuneResolution(frameMs,dt);
-    accumulator += dt;
+    if (!resetting) pendingDt = Math.min(pendingDt+dt,.075);
     const physicsStart = performance.now();
-    let steps = 0;
-    while (accumulator >= STEP && steps<maxStepsPerFrame) {
-      step();
-      accumulator -= STEP;
-      steps++;
+    if (!waiting && !resetting) {
+      waiting = true;
+      const message = {dt:pendingDt,direction:controls.direction,view,drop:dropRequested};
+      pendingDt = 0;
+      dropRequested = false;
+      simulation.tick(message);
     }
-    const capped = accumulator>=STEP;
-    if (capped) accumulator %= STEP;
     const drawStart = performance.now();
-    draw(accumulator/STEP,dt);
-    debug?.record(frameMs,drawStart-physicsStart,performance.now()-drawStart,steps,capped,resolution,frameStats);
+    draw(dt);
+    // With the worker, physics time is the worker's own: it overlaps the drawing.
+    debug?.record(frameMs,simulation.worker ? freshMs : drawStart-physicsStart,performance.now()-drawStart,freshSteps,freshCapped,resolution,frameStats);
+    freshSteps = freshMs = 0;
+    freshCapped = false;
   });
 }
 

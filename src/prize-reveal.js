@@ -136,7 +136,7 @@ function drawCard(ctx,prize,title,renderPortrait) {
   ctx.fillStyle=shadow;
   ctx.fillRect(-235,-235,470,470);
   ctx.restore();
-  renderPortrait(prize,image=>ctx.drawImage(image,96,96,668,668));
+  renderPortrait(prize,(image,x,y,side)=>ctx.drawImage(image,x,y,side,side,96,96,668,668));
   ctx.textAlign='center';
   ctx.font='700 27px "Malgun Gothic", sans-serif';
   ctx.fillStyle='#a65c6c';
@@ -160,7 +160,7 @@ export function createPortraitRenderer(renderer,environment) {
   const rim=new T.DirectionalLight(0xe4f2ff,1.15);
   rim.position.set(2,2,-2);
   scene.add(key,rim);
-  const models=new Map(), rendererSize=new T.Vector2();
+  const models=new Map(), bufferSize=new T.Vector2(), viewport=new T.Vector4(), scissor=new T.Vector4();
   const bounds=new T.Box3(),center=new T.Vector3(),dimensions=new T.Vector3();
   function model(kind,variant) {
     const id=kind+':'+variant;
@@ -182,18 +182,28 @@ export function createPortraitRenderer(renderer,environment) {
     const distance=Math.max(dimensions.x,dimensions.y)*2.13+dimensions.z*.38;
     camera.position.set(center.x+.11,center.y+(plush[kind].shape==='turtle' ? distance*.36 : .18),center.z+distance);
     camera.lookAt(center);
-    renderer.getSize(rendererSize);
-    const ratio=renderer.getPixelRatio();
+    // Resizing the game canvas for the card and back took 110 to 160 ms on a Galaxy
+    // Note 9. Draw the card into a square corner of the canvas as it is instead, and copy
+    // that corner out before the game's own frame is drawn over it.
+    renderer.getDrawingBufferSize(bufferSize);
+    const side=Math.min(668,bufferSize.x,bufferSize.y), ratio=renderer.getPixelRatio();
+    renderer.getViewport(viewport);
+    renderer.getScissor(scissor);
+    const scissorTest=renderer.getScissorTest();
     const shadows=renderer.shadowMap.enabled;
     try {
       renderer.shadowMap.enabled=false;
-      renderer.setPixelRatio(1);
-      renderer.setSize(668,668,false);
+      renderer.setViewport(0,0,side/ratio,side/ratio);
+      renderer.setScissor(0,0,side/ratio,side/ratio);
+      renderer.setScissorTest(true);
+      renderer.clear();
       renderer.render(scene,camera);
-      useImage(renderer.domElement);
+      // WebGL counts rows from the bottom; the canvas image from the top.
+      useImage(renderer.domElement,0,bufferSize.y-side,side);
     } finally {
-      renderer.setPixelRatio(ratio);
-      renderer.setSize(rendererSize.x,rendererSize.y,false);
+      renderer.setViewport(viewport);
+      renderer.setScissor(scissor);
+      renderer.setScissorTest(scissorTest);
       renderer.shadowMap.enabled=shadows;
       scene.remove(mesh);
     }

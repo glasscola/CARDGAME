@@ -1,14 +1,14 @@
 import R from '@dimforge/rapier3d-compat';
 import {Vector3, Quaternion} from 'three';
-import {physicsRate} from './device.js';
 import {machine as m,cabinetScale as scale,clawScale,railHeight,trayPanels,chuteGuards,returnRamp,enclosure,gravity,loadScale,impactScale,metersPerUnit} from '../content/machines/bridge-box.js';
 import {plush,plushProfile,plushPose,plushBounds} from '../content/prizes/plush/catalog.js';
 import {createSoftPart} from '../content/prizes/plush/stuffing.js';
 import {clawProfile as profile,fingerProfile,bladeCurve,BLADE_SEGMENTS,jawAngle,closedFraction} from '../content/claws/three-finger-profile.js';
 
-export const STEP = 1/physicsRate;
+import {STEP,ATTACH_Y} from './sim-shared.js';
+
+export {STEP,ATTACH_Y};
 export const HOME_LENGTH = .20*clawScale;
-export const ATTACH_Y = .185*clawScale;
 export const MAX_LENGTH = 2.98*clawScale;
 const forceScale = clawScale*clawScale;
 const plushAirDamping = .18;
@@ -26,10 +26,7 @@ export async function createPhysics() {
   const contactEvents = new R.EventQueue(true);
   world.timestep = STEP;
   world.numSolverIterations = 12;
-  // Up to ten CCD substeps keep the 120 Hz claw exact. At a test rate of 60 Hz each step
-  // covers twice the distance, more contacts trigger substeps, and a Galaxy Note 9 spent
-  // about 16 ms per step instead of 6, so slower rates allow one.
-  world.maxCcdSubsteps = physicsRate<120 ? 1 : 10;
+  world.maxCcdSubsteps = 10;
   const materials = new Map();
   const fixed = (shape,x,y,z,material,friction=.55) => {
     const collider = world.createCollider(shape.setTranslation(x*scale,y*scale,z*scale).setFriction(friction));

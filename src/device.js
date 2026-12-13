@@ -26,7 +26,3 @@ export const softwareRendering = detectSoftware();
 export const lite = params.has('lite') || softwareRendering ||
   (!params.has('full') && matchMedia('(pointer: coarse)').matches);
 
-// The physics steps at 120 Hz everywhere. A phone spends about 40% of each frame in it,
-// but at 60 Hz the claw lifted prizes and then lost them: 0 wins in 64 test rounds
-// against 5 at 120 Hz. ?hz= is kept for testing other rates.
-export const physicsRate = Number(params.get('hz')) || 120;
