@@ -4,6 +4,7 @@ import {detailFabric,detailPointedEar,embroiderPad} from './fabric-details.js';
 import {createDeformableSurface} from './deformable-surface.js';
 import {detailsFor} from './trims.js';
 import {compactFabric} from './compact-fabric.js';
+import {batchParts} from './part-batch.js';
 import {addAnimalDetails} from './animal-details.js';
 import {cuteEye,blush,surface} from './face.js';
 
@@ -12,10 +13,12 @@ const pointed = new T.ConeGeometry(1,2,24);
 const fabric = new Map();
 const thread = new T.MeshStandardMaterial({color:0x36243a,roughness:1});
 let texture;
-let pileMaterial;
+const pileMaterials = new Map();
 
-function cloth(color,pile=.052) {
-  const key = color+':'+pile;
+// lite: the same color and weave without the sheen lobe, the costliest part of the fur
+// shader. Phones use it in the machine; the prize card always renders the full fabric.
+function cloth(color,pile=.052,lite=false) {
+  const key = color+':'+pile+(lite ? ':lite' : '');
   if (fabric.has(key)) return fabric.get(key);
   if (!texture) {
     const canvas = document.createElement('canvas');
@@ -38,7 +41,9 @@ function cloth(color,pile=.052) {
     texture.repeat.set(2,2);
     texture.anisotropy = 4;
   }
-  const material = new T.MeshPhysicalMaterial({color,roughness:.93,bumpMap:texture,bumpScale:.010+pile*.19,sheen:.24+pile*2.2,sheenColor:0xa499a9,sheenRoughness:.81});
+  const material = lite ?
+    new T.MeshStandardMaterial({color,roughness:.93,bumpMap:texture,bumpScale:.010+pile*.19}) :
+    new T.MeshPhysicalMaterial({color,roughness:.93,bumpMap:texture,bumpScale:.010+pile*.19,sheen:.24+pile*2.2,sheenColor:0xa499a9,sheenRoughness:.81});
   fabric.set(key,material);
   return material;
 }
@@ -54,16 +59,18 @@ function oval(group,material,position,size,roll=0) {
 
 const loops = [.039,.061].map(radius=>new T.TorusGeometry(radius,.004,5,16));
 
-export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
+export function makePlush(kind,variant,size,{compact=false,showPile=true,lite=false}={}) {
   const group = new T.Group();
   const design = plush[kind];
   const colors = design.colors[variant];
   const pile = design.fuzz ?? .052;
-  const fur = cloth(colors.fur,pile), inside = cloth(colors.inner,pile*.71), bib = cloth(colors.bib,pile*.61), bow = cloth(colors.ribbon,.027);
-  if (compact && !pileMaterial) {
-    pileMaterial = cloth(0xffffff,.054).clone();
-    pileMaterial.vertexColors=true;
+  const fur = cloth(colors.fur,pile,lite), inside = cloth(colors.inner,pile*.71,lite), bib = cloth(colors.bib,pile*.61,lite), bow = cloth(colors.ribbon,.027,lite);
+  if (compact && !pileMaterials.has(lite)) {
+    const material = cloth(0xffffff,.054,lite).clone();
+    material.vertexColors = true;
+    pileMaterials.set(lite,material);
   }
+  const pileMaterial = pileMaterials.get(lite);
   // Trims are placed against the drawn proportions; head parts are then enlarged as a unit.
   const pieces = plushProfile(kind,{base:true});
   const grownPieces = plushProfile(kind);
@@ -82,20 +89,35 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
       part.position.set(...grownPieces[index].at);
       part.scale.setScalar(growth.scale);
     }
-    if (compact) {
-      compactFabric(part,pileMaterial,showPile);
-      if (index<=1) part.children[0].castShadow=true;
-    }
+    if (compact) compactFabric(part,pileMaterial,showPile);
     flexible.set(index,part);
     surfaceUpdates.set(index,createDeformableSurface(part));
   }
   const attachments = pieces.map(()=>[]);
+  // In the machine, parts are drawn through one merged object per kind (see part-batch.js);
+  // a moved or reshaped part then updates its slot there.
+  let batch = null;
+  const slots = new Map();
   group.userData.updateFlex = (part,alpha) => {
     const mesh = flexible.get(part.index);
     mesh.position.copy(part.previousCenter).lerp(part.center,alpha).divideScalar(size);
     mesh.quaternion.slerpQuaternions(part.previousRotation,part.rotation,alpha);
+    if (batch) batch.place(slots.get(part.index));
   };
-  group.userData.updateSurface = part => surfaceUpdates.get(part.index)(part);
+  group.userData.updateSurface = part => {
+    const changed = surfaceUpdates.get(part.index)(part);
+    if (changed && batch) batch.sync(slots.get(part.index));
+    return changed;
+  };
+  function finish() {
+    group.scale.setScalar(size);
+    if (!compact) return group;
+    for (const index of flexible.keys()) slots.set(index,slots.size);
+    batch = batchParts(group,[...flexible.values()]);
+    // Without batching (more parts than slots), the head and body cast the shadow.
+    if (!batch) for (const [index,part] of flexible) if (index<=1 && part.children[0]) part.children[0].castShadow = true;
+    return group;
+  }
   if (design.shape) {
     const tones={fur,inner:inside,bib,accent:bow};
     const shells=pieces.map(({at,size:dimensions,roll,point,tone},index)=>{
@@ -112,11 +134,10 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
       return mesh;
     });
     addAnimalDetails(design,colors,shells,attachments,(index,color,at,dimensions,roll)=>{
-      attachments[index].push(oval(group,color?.isMaterial ? color : cloth(color,.024),at,dimensions,roll));
+      attachments[index].push(oval(group,color?.isMaterial ? color : cloth(color,.024,lite),at,dimensions,roll));
     });
     attachments.forEach((meshes,index)=>makePart(index,meshes));
-    group.scale.setScalar(size);
-    return group;
+    return finish();
   }
   for (const [index,piece] of pieces.entries()) {
     if (piece.visible===false) continue;
@@ -145,7 +166,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     }
     if (index===4 || index===7) {
       const side = index===4 ? -1 : 1;
-      const fold = oval(group,cloth(new T.Color(colors.fur).multiplyScalar(.78).getHex()),
+      const fold = oval(group,cloth(new T.Color(colors.fur).multiplyScalar(.78).getHex(),undefined,lite),
         [at[0]-side*.022,at[1]-pieceSize[1]*.60,at[2]+pieceSize[2]*.53],[pieceSize[0]*.75,.023,.021],roll);
       attachments[index].push(fold);
     }
@@ -153,7 +174,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
   attachments[0].push(oval(group,bib,[0,-.14,design.body[2]*.83],[design.body[0]*.65,.19,.045]));
   const palette={fur,inner:inside,bib,ribbon:bow};
   detailsFor(kind,design,palette,(index,material,position,dimensions,roll)=>{
-    const detail=material?.isObject3D ? material : oval(group,material?.isMaterial ? material : cloth(material,.035),position,dimensions,roll);
+    const detail=material?.isObject3D ? material : oval(group,material?.isMaterial ? material : cloth(material,.035,lite),position,dimensions,roll);
     if(material?.isObject3D) group.add(detail);
     attachments[index].push(detail);
     return detail;
@@ -170,7 +191,7 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
     const cheekX=side*.150, cheekY=.192;
     blush(face,[cheekX,cheekY,surface(headAt,headSize,cheekX,cheekY-headAt[1],1,.001)],[.040,.024,.010],side*.08);
     const bird=['penguin','captain','duck'].includes(design.decoration);
-    const pad = oval(group,bird ? cloth(0xf2c17a,.024) : bib,[pieces[side<0 ? 3 : 6].at[0],-.365,bird ? .201 : .176],[.081,bird ? .062 : .091,.024],side*.16);
+    const pad = oval(group,bird ? cloth(0xf2c17a,.024,lite) : bib,[pieces[side<0 ? 3 : 6].at[0],-.365,bird ? .201 : .176],[.081,bird ? .062 : .091,.024],side*.16);
     embroiderPad(pad,colors.ribbon,kind);
     attachments[side<0 ? 3 : 6].push(pad);
     // The collar bow sits on the body so it stays put when the head is enlarged.
@@ -195,12 +216,14 @@ export function makePlush(kind,variant,size,{compact=false,showPile=true}={}) {
   }
   attachments.forEach((meshes,index)=>{ if (index!==1 && pieces[index].visible!==false && meshes.length) makePart(index,meshes); });
   makePart(1,group.children.filter(mesh=>!mesh.isGroup).concat(attachments[1].filter(mesh=>mesh.isGroup)));
-  group.scale.setScalar(size);
-  return group;
+  return finish();
 }
 
 export function disposePlush(group) {
   group.traverse(mesh=>{
     if (mesh.userData.ownedGeometry) mesh.geometry.dispose();
   });
+  // Pieces merged by part-batch.js left the scene graph but still own their geometry.
+  for (const node of group.userData.detached ?? []) if (node.userData.ownedGeometry) node.geometry.dispose();
+  for (const material of group.userData.ownedMaterials ?? []) material.dispose();
 }

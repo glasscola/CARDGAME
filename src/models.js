@@ -109,7 +109,7 @@ function floor(scene) {
   scene.add(contact);
 }
 
-export function makeCabinet(scene) {
+export function makeCabinet(scene,{shadowSize=768}={}) {
   makeRoom(scene);
   floor(scene);
   const cabinet = new T.Group();
@@ -217,7 +217,7 @@ export function makeCabinet(scene) {
   cabinetLight.position.set(-1.05,3.08,.64).multiplyScalar(cabinetScale);
   cabinetLight.target.position.set(0,.63,0).multiplyScalar(cabinetScale);
   cabinetLight.castShadow = true;
-  cabinetLight.shadow.mapSize.set(768,768);
+  cabinetLight.shadow.mapSize.set(shadowSize,shadowSize);
   Object.assign(cabinetLight.shadow.camera,{left:-3.35*clawScale,right:3.35*clawScale,top:2.35*clawScale,bottom:-2.35*clawScale,near:.25,far:6.8*clawScale});
   cabinetLight.shadow.normalBias = .011;
   cabinetLight.shadow.bias = -.0003;

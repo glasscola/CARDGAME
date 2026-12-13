@@ -12,11 +12,12 @@ import {machine as m,cabinetScale as scale,clawScale,railHeight,chute,returnRamp
 import {disposePlush,makePlush} from '../content/prizes/plush/model.js';
 import {createPrizeLayout,maximumPrizeCount} from '../content/prizes/plush/layout.js';
 import {makeClaw} from '../content/claws/three-finger.js';
-import {plush} from '../content/prizes/plush/catalog.js';
+import {plush,zooKinds} from '../content/prizes/plush/catalog.js';
 import {clawProfile} from '../content/claws/three-finger-profile.js';
 import {makeCabinet,animateCabinet} from './models.js';
 import {animateRoom} from './room.js';
 import {connectInput} from './input.js';
+import {createDebugPanel} from './debug-panel.js';
 import {createPhysics,STEP,HOME_LENGTH,MAX_LENGTH,ATTACH_Y} from './physics.js';
 
 const status = document.querySelector('#status');
@@ -30,6 +31,11 @@ const album = createAlbum();
 const {clamp,lerp} = T.MathUtils;
 const ease = value => value*value*(3-2*value);
 const roundTime = 30;
+const axes = ['x','z'];
+// Phones and tablets get the lighter fur and shadow settings. ?lite and ?full force either for testing.
+const params = new URLSearchParams(location.search);
+const lite = params.has('lite') || (!params.has('full') && matchMedia('(pointer: coarse)').matches);
+const debug = params.has('debug') ? createDebugPanel() : null;
 connectOrientation(document.querySelector('#rotate'),document.querySelector('#status'));
 connectPanel();
 
@@ -54,7 +60,9 @@ async function start() {
   document.querySelector('#joystick').addEventListener('pointerdown',audio.unlock);
   dropButton.addEventListener('pointerdown',audio.unlock);
   const renderer = new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
-  let resolution = Math.min(devicePixelRatio,1.45), frameAverage = 16.7, tuningTime = 0, shadowFrames = 0;
+  const maxResolution = Math.min(devicePixelRatio,1.45);
+  let resolution = maxResolution, shadowFrames = 0;
+  const frameStats = {awake:0,shadow:false,calls:0};
   renderer.setPixelRatio(resolution);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -77,7 +85,10 @@ async function start() {
   scene.environmentIntensity = .58;
   environment.dispose();
   pmrem.dispose();
-  const prizeReveal = createPrizeReveal(createPortraitRenderer(renderer,scene.environment));
+  const portraitRenderer = createPortraitRenderer(renderer,scene.environment);
+  const prizeReveal = createPrizeReveal(portraitRenderer);
+  // Measurement hook: queue a prize card without winning one.
+  if (debug) debug.totals.reveal = (kind,variant) => prizeReveal.add(kind,variant);
   const camera = new T.PerspectiveCamera(38,1,.05,70);
   const target = new T.Vector3(0,1.8*scale,0);
   const focus = target.clone();
@@ -101,7 +112,7 @@ async function start() {
     renderer.setSize(w,h,false);
   }).observe(viewport);
 
-  const deliveryFlap = makeCabinet(scene);
+  const deliveryFlap = makeCabinet(scene,{shadowSize:lite ? 512 : 768});
   const claw = makeClaw(scene,clawScale);
   claw.rail.scale.x = scale;
 
@@ -198,7 +209,9 @@ async function start() {
     cacheTransform(rigMeshes[0],physics.head);
     physics.fingers.forEach(({body},index)=>cacheTransform(rigMeshes[index+1],body));
     physics.prizes.forEach((item,index)=>{
-      if (item.active) cacheTransform(prizeSnapshots[index],item.body);
+      if (!item.active) return;
+      prizeSnapshots[index].position.copy(item.position);
+      prizeSnapshots[index].rotation.copy(item.rotation);
     });
   }
 
@@ -234,19 +247,28 @@ async function start() {
     for (const prize of physics.prizes) {
       prize.impactSpeed = 0;
       const {kind,variant,size,layer,flex} = prize;
-      const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01});
+      const mesh=makePlush(kind,variant,size,{compact:true,showPile:layer===1 || resolution>1.01,lite});
       scene.add(mesh);
       prizeMeshes.push(mesh);
       prizeSnapshots.push(Object.assign(snapshot(mesh),{squash:0,squashRate:0,footing:0}));
       for (const part of flex) deformableParts.push({prize,part,update:mesh.userData.updateSurface});
     }
+    showPileDetail();
     cache();
     setStage('aim');
   }
 
+  // The fuzzy pile layer is the first detail to go at the lowest resolution.
+  function showPileDetail() {
+    const visible = resolution>.74;
+    for (const mesh of prizeMeshes) mesh.traverse(child=>{
+      if (child.name==='plush-pile') child.visible = visible;
+    });
+  }
+
   function moveAnchor() {
     anchor.addScaledVector(velocity,STEP);
-    for (const axis of ['x','z']) {
+    for (let a=0;a<2;a++) { const axis = axes[a];
       const limit = m.bounds[axis]*scale;
       if (Math.abs(anchor[axis])>=limit) {
         anchor[axis] = clamp(anchor[axis],-limit,limit);
@@ -256,14 +278,14 @@ async function start() {
   }
 
   function aim() {
-    const [right,down] = controls.direction;
+    const right = controls.direction[0], down = controls.direction[1];
     if (!right && !down) inputView = null;
     else inputView ??= view;
-    const [x,,z] = m.views[inputView ?? view];
+    const facing = m.views[inputView ?? view], x = facing[0], z = facing[2];
     const angle = Math.atan2(x,z);
     desired.set(right*Math.cos(angle)+down*Math.sin(angle),0,-right*Math.sin(angle)+down*Math.cos(angle));
     // Each axis has its own motor that is either off or at full speed, so diagonals run faster.
-    for (const axis of ['x','z']) {
+    for (let a=0;a<2;a++) { const axis = axes[a];
       desired[axis] = Math.abs(desired[axis])>.38 ? Math.sign(desired[axis])*trolleySpeed : 0;
       const remaining = m.bounds[axis]*scale - Math.sign(desired[axis])*anchor[axis];
       const limit = Math.sqrt(2*trolleyBrake*Math.max(0,remaining));
@@ -352,7 +374,7 @@ async function start() {
     } else if (stage === 'carry') {
       // Both axis motors run at full speed toward the chute and brake hard at their limit switches.
       let arrived = true;
-      for (const axis of ['x','z']) {
+      for (let a=0;a<2;a++) { const axis = axes[a];
         const gap = carryTarget[axis]-anchor[axis];
         const want = Math.sign(gap)*Math.min(trolleySpeed,Math.sqrt(2*trolleyBrake*Math.abs(gap)));
         velocity[axis] += (want-velocity[axis])*(1-Math.exp(-motorResponse*STEP));
@@ -376,7 +398,7 @@ async function start() {
   }
 
   function clearedOpening(item) {
-    const p = item.body.translation();
+    const p = item.position;
     if (p.y>=chute.captureY || Math.abs(p.x-chute.x)>=chute.halfX || Math.abs(p.z-chute.z)>=chute.halfZ) return false;
     return item.colliders.every(collider=>{
       pieceRotation.copy(collider.rotation()).invert();
@@ -420,7 +442,7 @@ async function start() {
       }
       if (!item.delivery) return;
       const age = clock-item.delivery.started;
-      if (!item.delivery.received && item.body.translation().z>(returnRamp.opening.front-.24)*scale) {
+      if (!item.delivery.received && item.position.z>(returnRamp.opening.front-.24)*scale) {
         item.delivery.received = clock;
         flapVelocity = -3.3;
         audio.delivery();
@@ -468,8 +490,8 @@ async function start() {
 
   function trackGrip() {
     if (grippedPrize) {
-      const {active,body,gripCount,slipSpeed} = grippedPrize;
-      const falling = active && body.linvel().y < -.25;
+      const {active,motion,gripCount,slipSpeed} = grippedPrize;
+      const falling = active && motion.y < -.25;
       if (active && gripCount<strongestGrip && (slipSpeed>.19 || falling)) {
         slipUntil = clock+.40;
         strongestGrip = gripCount;
@@ -478,7 +500,7 @@ async function start() {
     }
     if (!grippedPrize) {
       grippedPrize = physics.prizes.find(prize=>prize.active && prize.gripCount>=2 &&
-        prize.body.translation().y>m.trayHeight*scale+.33) ?? null;
+        prize.position.y>m.trayHeight*scale+.33) ?? null;
       strongestGrip = grippedPrize?.gripCount ?? 0;
     }
   }
@@ -489,24 +511,35 @@ async function start() {
     sample.mesh.quaternion.copy(sample.rotation).slerp(currentRotation,alpha);
   }
 
+  function interpolatePrize(sample,item,alpha) {
+    sample.mesh.position.copy(sample.position).lerp(item.position,alpha);
+    sample.mesh.quaternion.copy(sample.rotation).slerp(item.rotation,alpha);
+  }
+
   function draw(alpha,dt) {
-    if ((stage!=='aim' || tensionLimitedAim || velocity.lengthSq()>.0001 || physics.prizes.some(prize=>prize.delivery && prize.active)) &&
-        ++shadowFrames>=(resolution<1 ? 3 : 2)) {
-      renderer.shadowMap.needsUpdate = true;
-      shadowFrames = 0;
-    }
     displayAnchor.copy(previousAnchor).lerp(anchor,alpha);
     claw.rail.position.set(0,railHeight,displayAnchor.z);
     claw.carriage.position.copy(displayAnchor);
     interpolate(rigMeshes[0],physics.head,alpha);
     physics.fingers.forEach(({body},index)=>interpolate(rigMeshes[index+1],body,alpha));
+    let prizesMoving = false;
+    frameStats.awake = 0;
     physics.prizes.forEach((item,index)=>{
       if (!item.active) return;
+      if (item.awake) frameStats.awake++;
+      if (item.awake || item.delivery) prizesMoving = true;
       const sample = prizeSnapshots[index];
-      interpolate(sample,item.body,alpha);
+      interpolatePrize(sample,item,alpha);
       applyStuffing(sample);
       for (const part of item.flex) sample.mesh.userData.updateFlex(part,alpha);
     });
+    // Redraw the shadow map only while something that casts a shadow moves: the claw
+    // (any stage but a quiet aim or the pause after release) or a prize that is awake.
+    const clawMoving = (stage!=='aim' && !(stage==='settle' && elapsed>.5)) || tensionLimitedAim || velocity.lengthSq()>.0001;
+    if ((clawMoving || prizesMoving) && ++shadowFrames>=(lite || resolution<1 ? 3 : 2)) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowFrames = 0;
+    }
     // Bound the expensive vertex and normal work when an entire pile moves.
     let surfacesUpdated=0;
     for (let checked=0;checked<deformableParts.length && surfacesUpdated<6;checked++) {
@@ -542,37 +575,85 @@ async function start() {
     animateCabinet(seconds,reduceMotion.matches);
     animateRoom(reduceMotion.matches ? 0 : seconds);
     updateShadows(prizeMeshes);
+    // A prize card borrows this renderer; doing it here keeps it before the frame is drawn.
+    prizeReveal.renderPending();
+    frameStats.shadow = renderer.shadowMap.needsUpdate;
     renderer.render(scene,camera);
+    frameStats.calls = renderer.info.render.calls;
   }
 
   reset();
   showView(0);
   resetButton.disabled = false;
+  // Once the machine is up, get the prize card's shaders ready before the first win.
+  // Every current animal shares the same fabric, face and trim materials.
+  setTimeout(()=>portraitRenderer.prepare([{kind:zooKinds[0],variant:0},{kind:zooKinds.find(kind=>plush[kind].special) ?? zooKinds[1],variant:0}])
+    .catch(error=>console.warn('Prize card shaders were not prepared',error)),1200);
+  // Judge the resolution over 2.5 s windows. A lower resolution is kept only when
+  // it made frames faster: a screen capped at 30 Hz (a phone in low power mode) or a
+  // busy CPU gains nothing from it, so the drop is undone and not tried again.
+  // After 10 s of comfortable frames the resolution climbs back one notch.
+  let windowTime = 0, windowFrames = 0, windowMs = 0, goodTime = 0;
+  let trial = null, dropLocked = false, raiseLocked = false, raised = false;
+  function setResolution(value) {
+    resolution = value;
+    renderer.setPixelRatio(resolution);
+    showPileDetail();
+  }
+  function tuneResolution(frameMs,dt) {
+    if (!(frameMs>0 && frameMs<180) || document.hidden) return;
+    windowTime += dt;
+    windowFrames++;
+    windowMs += frameMs;
+    if (windowTime<2.5) return;
+    const average = windowMs/windowFrames;
+    windowTime = windowFrames = windowMs = 0;
+    if (trial) {
+      if (average>trial.before*.9) { setResolution(trial.from); dropLocked = true; }
+      trial = null;
+      goodTime = 0;
+      return;
+    }
+    if (average>20.5) {
+      goodTime = 0;
+      if (raised) raiseLocked = true;
+      raised = false;
+      if (!dropLocked && resolution>.72) {
+        trial = {from:resolution,before:average};
+        setResolution(Math.max(.72,resolution*.86));
+      }
+      return;
+    }
+    goodTime = average<17.5 ? goodTime+2.5 : 0;
+    if (goodTime>=10 && !raiseLocked && resolution<maxResolution) {
+      setResolution(Math.min(maxResolution,resolution/.86));
+      raised = true;
+      goodTime = 0;
+    }
+  }
+
+  // At 120 Hz a 30 Hz screen needs four steps a frame. Past that, drop the backlog:
+  // the game runs a moment slower instead of spending the next frame catching up.
+  const maxStepsPerFrame = 4;
   let last = performance.now(), accumulator = 0;
   renderer.setAnimationLoop(now => {
     const frameMs = now-last;
     const dt = clamp(frameMs/1000,0,.075);
     last = now;
-    if (frameMs>0 && frameMs<180 && !document.hidden) {
-      frameAverage += (frameMs-frameAverage)*.045;
-      tuningTime += dt;
-      if (tuningTime>2.5 && frameAverage>20.5 && resolution>.72) {
-        resolution = Math.max(.72,resolution*.86);
-        renderer.setPixelRatio(resolution);
-        if (resolution<=.74) {
-          for (const mesh of prizeMeshes) mesh.traverse(child=>{
-            if (child.name==='plush-pile') child.visible = false;
-          });
-        }
-        tuningTime = 0;
-      }
-    }
+    tuneResolution(frameMs,dt);
     accumulator += dt;
-    while (accumulator >= STEP) {
+    const physicsStart = performance.now();
+    let steps = 0;
+    while (accumulator >= STEP && steps<maxStepsPerFrame) {
       step();
       accumulator -= STEP;
+      steps++;
     }
+    const capped = accumulator>=STEP;
+    if (capped) accumulator %= STEP;
+    const drawStart = performance.now();
     draw(accumulator/STEP,dt);
+    debug?.record(frameMs,drawStart-physicsStart,performance.now()-drawStart,steps,capped,resolution,frameStats);
   });
 }
 

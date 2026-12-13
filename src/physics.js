@@ -190,8 +190,11 @@ export async function createPhysics() {
         flex.push(part);
         for (const shape of part.shapes) flexibleColliders.set(shape.collider.handle,{part,shape});
       }
+      // position, rotation, motion and spin hold the body's state after the latest step.
+      // Reading them once per step keeps the WebAssembly getters, and their garbage, off the hot path.
       const prize = {kind,variant,body,size,layer,flex,colliders,active:true,
-        gripMask:0,gripCount:0,slipSpeed:0,moving:false,clothTime:0,quietTime:0,impactSpeed:0,velocity:new Vector3(),apparentGravity:new Vector3()};
+        gripMask:0,gripCount:0,slipSpeed:0,moving:false,clothTime:0,quietTime:0,impactSpeed:0,velocity:new Vector3(),apparentGravity:new Vector3(),
+        position:new Vector3(x*scale,m.trayHeight*scale+clearance+lift,z*scale),rotation:rotation.clone(),motion:new Vector3(),spin:new Vector3(),awake:true};
       for (const part of flex) for (const shape of part.shapes) flexibleColliders.get(shape.collider.handle).prize=prize;
       prizes.push(prize);
       prizeByBody.set(body.handle,prize);
@@ -244,9 +247,9 @@ export async function createPhysics() {
         item.velocity.set(0,0,0);
         continue;
       }
-      item.velocity.copy(item.body.linvel());
-      const spin = item.body.angvel();
-      item.moving = item.velocity.lengthSq()>clothMotionSpeed**2 || spin.x**2+spin.y**2+spin.z**2>.09;
+      // Nothing touches the bodies between steps, so the last step's velocities are still current.
+      item.velocity.copy(item.motion);
+      item.moving = item.velocity.lengthSq()>clothMotionSpeed**2 || item.spin.lengthSq()>.09;
       item.quietTime = item.moving ? 0 : item.quietTime+STEP;
     }
     world.step(contactEvents);
@@ -262,9 +265,10 @@ export async function createPhysics() {
     contactEvents.drainContactForceEvents(measureClothContact);
     for (const item of prizes) {
       if (!item.active) continue;
+      readState(item);
       // A fall that stops sharply is a landing: report the speed so the stuffing can squash.
       const falling = -item.velocity.y;
-      if (falling>landingSpeed && item.body.linvel().y-item.velocity.y>falling*.45) {
+      if (falling>landingSpeed && item.motion.y-item.velocity.y>falling*.45) {
         item.impactSpeed = Math.max(item.impactSpeed,falling);
       }
       if (item.quietTime>=quietBeforeSleep && !item.gripCount && !item.body.isSleeping()) {
@@ -283,14 +287,30 @@ export async function createPhysics() {
       }
       // In the body's frame, a freely falling part has almost no apparent weight.
       // The first contact or a moving grip changes body velocity and loads the seams.
-      item.apparentGravity.subVectors(item.velocity,item.body.linvel()).divideScalar(gravity*STEP);
+      item.apparentGravity.subVectors(item.velocity,item.motion).divideScalar(gravity*STEP);
       item.apparentGravity.y -= 1;
       item.apparentGravity.clampLength(0,2.4);
-      const rotation = item.body.rotation();
       for (const part of item.flex) {
-        part.advance(STEP,rotation,item.apparentGravity,item.flex[1]);
+        part.advance(STEP,item.rotation,item.apparentGravity,item.flex[1]);
       }
     }
+  }
+
+  // A sleeping body does not move, so its last reading stays valid. The step in which
+  // it fell asleep may still have moved it, so read once more on that transition.
+  function readState(item) {
+    const sleeping = item.body.isSleeping();
+    if (!sleeping || item.awake) {
+      item.position.copy(item.body.translation());
+      item.rotation.copy(item.body.rotation());
+      item.motion.copy(item.body.linvel());
+      item.spin.copy(item.body.angvel());
+    }
+    if (sleeping) {
+      item.motion.set(0,0,0);
+      item.spin.set(0,0,0);
+    }
+    item.awake = !sleeping;
   }
 
   function measureRigContacts() {

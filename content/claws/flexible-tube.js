@@ -19,7 +19,10 @@ export function flexibleTube(parent,material,radius,segments,sides=8) {
   const before=new Vector3(), after=new Vector3(), point=new Vector3();
   const tangent=new Vector3(), normal=new Vector3(), lateral=new Vector3();
   const guide=new Vector3(1,0,0), alternate=new Vector3(0,0,1);
-  const ring = Array.from({length:sides},(_,j)=>[Math.cos(j*2*Math.PI/sides),Math.sin(j*2*Math.PI/sides)]);
+  // Plain number arrays: destructuring [cos,sin] pairs here made an iterator object
+  // per vertex, about 2,000 a frame across the claw's tubes.
+  const ringCos = Float64Array.from({length:sides},(_,j)=>Math.cos(j*2*Math.PI/sides));
+  const ringSin = Float64Array.from({length:sides},(_,j)=>Math.sin(j*2*Math.PI/sides));
   return sample=>{
     for (let i=0;i<=segments;i++) {
       sample(i/segments,point);
@@ -29,7 +32,7 @@ export function flexibleTube(parent,material,radius,segments,sides=8) {
       normal.crossVectors(tangent,Math.abs(tangent.x)>.92 ? alternate : guide).normalize();
       lateral.crossVectors(tangent,normal);
       for (let j=0;j<sides;j++) {
-        const [cos,sin] = ring[j], k=(i*sides+j)*3;
+        const cos=ringCos[j], sin=ringSin[j], k=(i*sides+j)*3;
         const x=normal.x*cos+lateral.x*sin, y=normal.y*cos+lateral.y*sin, z=normal.z*cos+lateral.z*sin;
         normalData[k]=x; normalData[k+1]=y; normalData[k+2]=z;
         vertices[k]=point.x+radius*x; vertices[k+1]=point.y+radius*y; vertices[k+2]=point.z+radius*z;

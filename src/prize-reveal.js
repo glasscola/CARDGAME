@@ -10,7 +10,7 @@ export function createPrizeReveal(renderPortrait) {
   const share=dialog.querySelector('#prize-share');
   const message=dialog.querySelector('#prize-message');
   const queue=[];
-  let imageUrl=null, file=null, request=0;
+  let imageUrl=null, file=null, request=0, pending=null;
 
   function showNext() {
     if (dialog.open || queue.length===0) return;
@@ -27,8 +27,17 @@ export function createPrizeReveal(renderPortrait) {
     save.removeAttribute('href');
     save.setAttribute('aria-disabled','true');
     share.disabled=true;
-    const current=++request;
+    // The card borrows the game renderer and resizes it, which stalls a frame. Open the
+    // dialog now and draw the card on the next frame, once it already covers the game.
+    pending={prize,title,name,current:++request,wait:1};
     dialog.showModal();
+  }
+
+  function renderPending() {
+    if (!pending || pending.wait-->0) return;
+    const {prize,title,name,current}=pending;
+    pending=null;
+    if (current!==request || !dialog.open) return;
     const card=createCard(prize,title,renderPortrait);
     card.toBlob(blob=>{
       if (current!==request || !dialog.open) return;
@@ -81,7 +90,7 @@ export function createPrizeReveal(renderPortrait) {
     }
   });
 
-  return {add(kind,variant){ queue.push({kind,variant}); }, showNext, reset(){queue.length=0;}};
+  return {add(kind,variant){ queue.push({kind,variant}); }, showNext, renderPending, reset(){queue.length=0;}};
 }
 
 function createCard(prize,title,renderPortrait) {
@@ -139,7 +148,7 @@ export function createPortraitRenderer(renderer,environment) {
   scene.add(key,rim);
   const models=new Map(), rendererSize=new T.Vector2();
   const bounds=new T.Box3(),center=new T.Vector3(),dimensions=new T.Vector3();
-  return ({kind,variant},useImage)=>{
+  function model(kind,variant) {
     const id=kind+':'+variant;
     if (!models.has(id)) {
       if (models.size>=12) {
@@ -149,7 +158,10 @@ export function createPortraitRenderer(renderer,environment) {
       }
       models.set(id,makePlush(kind,variant,1.16));
     }
-    const mesh=models.get(id);
+    return models.get(id);
+  }
+  const render=({kind,variant},useImage)=>{
+    const mesh=model(kind,variant);
     scene.add(mesh);
     bounds.setFromObject(mesh).getCenter(center);
     bounds.getSize(dimensions);
@@ -172,4 +184,22 @@ export function createPortraitRenderer(renderer,environment) {
       scene.remove(mesh);
     }
   };
+  // Compiling the card's full-quality fabric shaders took about 0.4 s on a slowed CPU the
+  // first time a prize was won. Compile them ahead, in the background where the browser
+  // supports parallel shader compilation, with the same shadow setting the card uses.
+  render.prepare=prizes=>{
+    const meshes=prizes.map(({kind,variant})=>model(kind,variant));
+    scene.add(...meshes);
+    const shadows=renderer.shadowMap.enabled;
+    // The materials are gathered synchronously, so the models can leave the scene
+    // right away and a card drawn meanwhile shows only its own prize.
+    try {
+      renderer.shadowMap.enabled=false;
+      return renderer.compileAsync(scene,camera);
+    } finally {
+      renderer.shadowMap.enabled=shadows;
+      scene.remove(...meshes);
+    }
+  };
+  return render;
 }
